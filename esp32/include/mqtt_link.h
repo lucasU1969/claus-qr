@@ -1,0 +1,17 @@
+// Propietario unico del cliente MQTT (como en la practica 11), y nombres de
+// los topics. Orden: mqtt_link_init -> registrar handlers -> mqtt_link_start.
+#pragma once
+
+#include "mqtt_client.h"
+
+// Llega por build_flags desde esp32/secrets.ini.
+#ifndef TOPIC_PREFIX
+#define TOPIC_PREFIX "barco"
+#endif
+
+#define TOPIC_MOTOR_CMD    TOPIC_PREFIX "/motor/cmd"
+#define TOPIC_MOTOR_STATE  TOPIC_PREFIX "/motor/state"
+
+void mqtt_link_init(void);
+void mqtt_link_start(void);
+esp_mqtt_client_handle_t mqtt_link_get_client(void);

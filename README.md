@@ -1,0 +1,106 @@
+# claus-qr: barco autonomo, control de motores
+
+Primera etapa: control **independiente** de los dos motores DC por WiFi, con un
+ESP32 (ESP-IDF + FreeRTOS, PlatformIO). Basado en las practicas S04 (puente H,
+PWM, rampa, watchdog), S07/S09 (logica separada y testeable, tasks), S10 (WiFi,
+MQTT, JSON) y S11 (motor por MQTT, curva duty -> RPM).
+
+## Alcance: lazo abierto
+
+El conexionado no tiene encoders, asi que las RPM **no se miden**. El setpoint
+en RPM se convierte a duty con una curva calibrada por motor, y la telemetria
+informa `rpm_est` (estimada). Cambios de carga o de bateria modifican la
+velocidad real sin que el firmware lo note. Para cerrar el lazo hace falta un
+sensor de velocidad por motor.
+
+La curva incluida (`esp32/include/motor_calibration.h`) es **provisoria**: sale
+del motor de la practica 11. Hay que calibrar antes de confiar en las RPM.
+
+## Estructura
+
+```
+esp32/include/   pines, parametros (config.h), curvas (motor_calibration.h)
+esp32/src/
+  motor_logic.c              curva, rampa, inversion, timeout (sin hardware)
+  cmd_parser.c               JSON de comandos (sin hardware)
+  motor_driver.c             GPIO + PWM (LEDC)
+  motor_task.c               task de control a 100 Hz
+  wifi_only.c, mqtt_link.c   conectividad
+  motor_cmd_subscriber.c     barco/motor/cmd
+  motor_state_publisher.c    barco/motor/state a 10 Hz
+scripts/motores.sh           envia un setpoint desde la laptop
+tests/                       tests en la PC
+```
+
+Ver `PINMAP.md` (cableado) y `COMMS.md` (topics y payloads).
+
+## Antes de energizar
+
+- Quitar los jumpers **ENA y ENB** del modulo L298N.
+- GND comun entre ESP32, driver, sensores y bateria.
+- Pull-down de 10 kOhm en ENA (G25) y ENB (G33): los pines flotan mientras el
+  ESP32 arranca o se flashea.
+- Los HC-SR04 se alimentan con 3.3 V, asi que ECHO va directo al GPIO. Si
+  alguno pasa a 5 V, su ECHO necesita divisor a 3.3 V.
+- La entrada G35 no puede superar 3.3 V con la bateria llena.
+- Primera prueba sin helices o con el barco sujeto.
+
+El firmware asume un puente H tipo L298N (ENx con PWM, INx de direccion).
+
+## Quickstart
+
+```
+cd esp32
+cp secrets.ini.example secrets.ini     # WiFi e IP de la laptop
+pio run -t upload && pio device monitor
+```
+
+En la laptop, con Mosquitto escuchando en la red (puerto 1883):
+
+```
+mosquitto_sub -t 'barco/motor/state' -v          # telemetria
+scripts/motores.sh rpm 90 70                     # A a 90 RPM, B a 70 RPM
+scripts/motores.sh duty 80 0                     # solo A, 80 % de duty
+mosquitto_pub -t barco/motor/cmd -m '{"stop":true}'
+```
+
+El broker anonimo permite que cualquiera en la red maneje el barco: usar una red
+propia, o un broker con usuario (`mqtt://usuario:clave@ip:1883`).
+
+## Verificacion en banco
+
+1. Al bootear, ningun motor gira y el monitor muestra la IP y `sub a barco/motor/cmd`.
+2. `motores.sh duty 85 0` mueve solo el motor A; `duty 0 85`, solo el B.
+3. Con comando positivo ambos empujan hacia adelante. Si no, cambiar
+   `MOTOR_A_SIGN` / `MOTOR_B_SIGN` en `config.h`.
+4. Ctrl-C en el script detiene los motores.
+5. Cortar el WiFi o el broker con los motores girando: se detienen en ~1 s.
+6. `motores.sh rpm -90 -90` partiendo de positivo: frena, pausa e invierte.
+
+## Calibracion
+
+Por cada motor, con la helice **en el agua** y la bateria del barco:
+
+1. Subir `duty` desde 50 % de a 1-2 % hasta que arranque (primer punto).
+2. Medir las RPM con tacometro optico (o video en camara lenta de una marca en
+   el eje) cada 5 % hasta 100 %.
+3. Volcar los pares `{rpm, duty}` en `motor_calibration.h`, en orden creciente
+   en ambas columnas (descartar puntos de la meseta que repitan rpm).
+4. Reflashear y comprobar un setpoint intermedio.
+
+Si la helice rinde distinto en reversa, la curva unica por motor va a dar error
+en ese sentido.
+
+## Tests
+
+```
+make -C tests
+```
+
+Usa el cJSON del ESP-IDF instalado por PlatformIO (compilar el firmware una vez
+antes, o pasar `IDF=/ruta/al/esp-idf`).
+
+## Pendiente
+
+MPU-6050, HC-SR04, medicion de bateria (y compensar el duty con la tension),
+buzzer y navegacion.

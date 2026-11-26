@@ -1,0 +1,21 @@
+# Tests en la PC de la logica sin hardware (como en la practica 7).
+#   make -C tests
+IDF   ?= $(HOME)/.platformio/packages/framework-espidf@3.50301.0
+CJSON := $(IDF)/components/json/cJSON
+CFLAGS := -std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined \
+          -I../esp32/include
+
+all: test_motor_logic test_cmd_parser
+	./test_motor_logic
+	./test_cmd_parser
+
+test_motor_logic: test_motor_logic.c ../esp32/src/motor_logic.c
+	$(CC) $(CFLAGS) $^ -o $@ -lm
+
+test_cmd_parser: test_cmd_parser.c ../esp32/src/cmd_parser.c $(CJSON)/cJSON.c
+	$(CC) $(CFLAGS) -isystem $(CJSON) $^ -o $@ -lm
+
+clean:
+	rm -f test_motor_logic test_cmd_parser
+
+.PHONY: all clean
