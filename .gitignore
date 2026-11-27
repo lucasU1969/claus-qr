@@ -7,3 +7,4 @@ esp32/sdkconfig.*
 !esp32/sdkconfig.defaults
 tests/test_motor_logic
 tests/test_cmd_parser
+tests/test_sonar_logic

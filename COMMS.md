@@ -6,6 +6,7 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 |---------------------|-----------------|-----|----------------------------|
 | `barco/motor/cmd`   | laptop -> ESP32 | 0   | Setpoints o parada.        |
 | `barco/motor/state` | ESP32 -> laptop | 0   | Estado de ambos, a 10 Hz.  |
+| `barco/sonar/state` | ESP32 -> laptop | 0   | Un mensaje por medicion.   |
 
 ## `barco/motor/cmd`
 
@@ -44,3 +45,18 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 | `duty_pct` | Duty aplicado, con signo (antes de `MOTOR_x_SIGN`).         |
 | `rpm_est`  | RPM **estimadas** con la curva. No es una medicion.         |
 | `timeout`  | `true` si el motor se detuvo por falta de comandos.         |
+
+## `barco/sonar/state`
+
+Los sonares habilitados se miden por turnos de 60 ms (con dos, ~8 Hz cada uno).
+
+```json
+{"id":1,"status":"ok","mm":500,"echo_us":2915,"seq":42,"ts_ms":14532}
+```
+
+| `status`         | Significado                                                  |
+|------------------|--------------------------------------------------------------|
+| `ok`             | Distancia valida en `mm`.                                    |
+| `sin_eco`        | ECHO nunca subio: cableado, alimentacion o sensor.           |
+| `fuera_de_rango` | Sin obstaculo, o fuera de 20..4000 mm. `mm` es 0.            |
+| `eco_trabado`    | ECHO ya estaba en alto antes de disparar.                    |

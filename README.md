@@ -1,6 +1,7 @@
 # claus-qr: barco autonomo, control de motores
 
-Primera etapa: control **independiente** de los dos motores DC por WiFi, con un
+Primera etapa: control **independiente** de los dos motores DC por WiFi y
+lectura de dos sonares, con un
 ESP32 (ESP-IDF + FreeRTOS, PlatformIO). Basado en las practicas S04 (puente H,
 PWM, rampa, watchdog), S07/S09 (logica separada y testeable, tasks), S10 (WiFi,
 MQTT, JSON) y S11 (motor por MQTT, curva duty -> RPM).
@@ -28,7 +29,11 @@ esp32/src/
   wifi_only.c, mqtt_link.c   conectividad
   motor_cmd_subscriber.c     barco/motor/cmd
   motor_state_publisher.c    barco/motor/state a 10 Hz
+  sonar_logic.c              eco -> distancia (sin hardware)
+  sonar_task.c               HC-SR04 por interrupciones
+  sonar_publisher.c          barco/sonar/state
 scripts/motores.sh           envia un setpoint desde la laptop
+scripts/sonar_stats.py       resumen de las mediciones de los sonares
 tests/                       tests en la PC
 ```
 
@@ -91,6 +96,20 @@ Por cada motor, con la helice **en el agua** y la bateria del barco:
 Si la helice rinde distinto en reversa, la curva unica por motor va a dar error
 en ese sentido.
 
+## Prueba de sonares
+
+Habilitados el 1 y el 2 (`SONAR_x_ENABLED` en `config.h`). Con un objeto plano
+y perpendicular a 100, 500, 1000 y 2000 mm del sensor:
+
+```
+scripts/sonar_stats.py --sensor 1 --real-mm 500
+```
+
+Repetir con los motores girando.
+
+Si un sensor tiene un sesgo constante en todas las distancias, corregirlo con
+`SONAR_x_OFFSET_MM` en `config.h` (el error medido con el signo cambiado).
+
 ## Tests
 
 ```
@@ -102,5 +121,5 @@ antes, o pasar `IDF=/ruta/al/esp-idf`).
 
 ## Pendiente
 
-MPU-6050, HC-SR04, medicion de bateria (y compensar el duty con la tension),
+MPU-6050, tercer HC-SR04, medicion de bateria (y compensar el duty con la tension),
 buzzer y navegacion.

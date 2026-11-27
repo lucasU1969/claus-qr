@@ -12,12 +12,12 @@ Los numeros viven en `esp32/include/pins.h`.
 | Driver, motor B  | ENB   | 33       | si       | PWM 20 kHz (LEDC). Quitar jumper.        |
 | MPU-6050         | SCL   | 22       | no       | AD0 a GND: direccion 0x68.               |
 | MPU-6050         | SDA   | 21       | no       |                                          |
-| HC-SR04 1        | TRIG  | 18       | no       |                                          |
-| HC-SR04 1        | ECHO  | 34       | no       | Solo entrada.                            |
-| HC-SR04 2        | TRIG  | 19       | no       |                                          |
-| HC-SR04 2        | ECHO  | 13       | no       |                                          |
+| HC-SR04 1        | TRIG  | 18       | si       |                                          |
+| HC-SR04 1        | ECHO  | 34       | si       | Solo entrada.                            |
+| HC-SR04 2        | TRIG  | 19       | si       |                                          |
+| HC-SR04 2        | ECHO  | 13       | si       |                                          |
 | HC-SR04 3        | TRIG  | 23       | no       |                                          |
-| HC-SR04 3        | ECHO  | 36 (VP)  | no       | Solo entrada. Ver abajo.                 |
+| HC-SR04 3        | ECHO  | 36 (VP)  | no       | Solo entrada. Sin instalar. Ver abajo.   |
 | Divisor bateria  | -     | 35       | no       | ADC1_CH7 (ADC1 convive con WiFi).        |
 | Buzzer           | -     | 16       | no       | Libre en WROOM; en WROVER lo usa PSRAM.  |
 

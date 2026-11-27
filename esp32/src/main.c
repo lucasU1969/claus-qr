@@ -1,7 +1,9 @@
-// Barco autonomo: control independiente de dos motores DC por WiFi.
+// Barco autonomo: control independiente de dos motores DC por WiFi y lectura
+// de sonares.
 //
 //   laptop --MQTT barco/motor/cmd-->    ESP32 --PWM + IN1..IN4--> puente H
 //   laptop <--MQTT barco/motor/state--  ESP32
+//   laptop <--MQTT barco/sonar/state--  ESP32
 //
 // Sin encoders: el setpoint en RPM se convierte a duty con la curva calibrada
 // de cada motor (motor_calibration.h). Es control en lazo abierto.
@@ -13,6 +15,7 @@
 #include "mqtt_link.h"
 #include "motor_cmd_subscriber.h"
 #include "motor_state_publisher.h"
+#include "sonar_publisher.h"
 
 static const char *TAG = "barco";
 
@@ -26,6 +29,7 @@ void app_main(void)
     motor_cmd_subscriber_init();
     mqtt_link_start();
     motor_state_publisher_start();
+    sonar_publisher_start();
 
     ESP_LOGI(TAG, "listo: esperando comandos en %s", TOPIC_MOTOR_CMD);
 }

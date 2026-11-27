@@ -11,6 +11,7 @@
 
 #define TOPIC_MOTOR_CMD    TOPIC_PREFIX "/motor/cmd"
 #define TOPIC_MOTOR_STATE  TOPIC_PREFIX "/motor/state"
+#define TOPIC_SONAR_STATE  TOPIC_PREFIX "/sonar/state"
 
 void mqtt_link_init(void);
 void mqtt_link_start(void);
