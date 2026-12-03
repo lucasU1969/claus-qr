@@ -49,3 +49,30 @@
 // Rango util del sensor.
 #define SONAR_MIN_MM           20
 #define SONAR_MAX_MM           4000
+
+// ---- Joystick de PS4 (Bluetooth, Bluepad32) ----
+
+// Duty con el que arranca el motor y duty con el stick a fondo. 
+// El recorrido del stick se reparte entre los dos.
+#define JOY_DUTY_MIN           50.0f
+#define JOY_DUTY_MAX           100.0f
+
+// Zona muerta de cada eje (fraccion del recorrido): los sticks no vuelven
+// exactamente a cero.
+#define JOY_DEADZONE           0.10f
+// Despues de mezclar, un motor con menos de esto queda parado.
+#define JOY_MIX_EPS            0.05f
+
+// 0 = arcade (stick izq. adelante/atras, stick der. gira).
+// 1 = tanque (stick izq. motor A, stick der. motor B).
+#define JOY_MODE_TANK          0
+
+// 1 = intercambiar motores A y B, si el barco gira al reves.
+#define JOY_SWAP_MOTORS        0
+
+// Periodo minimo entre comandos (el joystick reporta mucho mas rapido).
+#define JOY_SEND_PERIOD_MS     20
+
+// 1 = imprime en el monitor lo que llega del joystick y el duty que se manda
+// (dos veces por segundo)..
+#define JOY_DEBUG_LOG          1

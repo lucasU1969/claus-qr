@@ -2,4 +2,6 @@
 // No bloquea al caller: el cliente MQTT tolera arranque sin IP.
 #pragma once
 
-void wifi_only_start(void);
+#include <stdbool.h>
+
+bool wifi_only_start(void);

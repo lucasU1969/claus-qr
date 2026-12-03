@@ -32,6 +32,9 @@ esp32/src/
   sonar_logic.c              eco -> distancia (sin hardware)
   sonar_task.c               HC-SR04 por interrupciones
   sonar_publisher.c          barco/sonar/state
+  joy_logic.c                joystick -> duty: armado, mezcla (sin hardware)
+  joystick.c                 joystick de PS4 por Bluetooth (Bluepad32)
+scripts/instalar_bluepad32.sh  baja Bluepad32 a esp32/components/
 scripts/motores.sh           envia un setpoint desde la laptop
 scripts/sonar_stats.py       resumen de las mediciones de los sonares
 tests/                       tests en la PC
@@ -55,6 +58,7 @@ El firmware asume un puente H tipo L298N (ENx con PWM, INx de direccion).
 ## Quickstart
 
 ```
+scripts/instalar_bluepad32.sh          # una vez: Bluetooth para el joystick
 cd esp32
 cp secrets.ini.example secrets.ini     # WiFi e IP de la laptop
 pio run -t upload && pio device monitor
@@ -68,6 +72,30 @@ scripts/motores.sh rpm 90 70                     # A a 90 RPM, B a 70 RPM
 scripts/motores.sh duty 80 0                     # solo A, 80 % de duty
 mosquitto_pub -t barco/motor/cmd -m '{"stop":true}'
 ```
+
+### Con joystick de PS4
+
+El joystick se conecta directo al ESP32 por Bluetooth (Bluepad32). Funciona 
+aunque no haya WiFi ni broker: si `secrets.ini` no esta configurado, el 
+ESP32 arranca solo con el joystick.
+
+1. Con el ESP32 encendido, mantener **PS + SHARE** hasta que la luz parpadee
+   rapido. Se conecta solo y la luz queda **roja** (desarmado). El
+   emparejamiento no se guarda: cada vez que se reinicia el ESP32 o se
+   desconecta el joystick hay que repetir PS + SHARE.
+2. Soltar los sticks y apretar **X**: vibra y la luz pasa a **verde** (armado).
+3. Stick izquierdo adelante/atras, stick derecho gira.
+4. **O** o **PS** frenan y desarman.
+
+Ajustes en `config.h` (seccion joystick): `JOY_DUTY_MIN` (duty con el que
+arrancan los motores, medirlo con `motores.sh duty`), `JOY_DUTY_MAX`,
+`JOY_MODE_TANK` (un stick por motor) y `JOY_SWAP_MOTORS` (si gira al reves).
+
+Se acepta un solo joystick. Mientras no haya ninguno conectado. No usar el 
+joystick y `motores.sh` a la vez: los dos mandan comandos y se pisan.
+
+Con Bluetooth activo el WiFi usa power save, asi que la latencia de MQTT 
+sube un poco.
 
 El broker anonimo permite que cualquiera en la red maneje el barco: usar una red
 propia, o un broker con usuario (`mqtt://usuario:clave@ip:1883`).

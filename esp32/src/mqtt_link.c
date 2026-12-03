@@ -1,7 +1,6 @@
 #include "mqtt_link.h"
 #include "esp_err.h"
 #include "esp_log.h"
-#include <stdlib.h>
 
 static const char *TAG = "mqtt_link";
 
@@ -12,16 +11,18 @@ static const char *TAG = "mqtt_link";
 
 static esp_mqtt_client_handle_t s_client;
 
-void mqtt_link_init(void)
+bool mqtt_link_init(void)
 {
     const esp_mqtt_client_config_t cfg = {
         .broker.address.uri = MQTT_BROKER_URI,
     };
     s_client = esp_mqtt_client_init(&cfg);
     if (!s_client) {
-        ESP_LOGE(TAG, "no se pudo crear el cliente MQTT");
-        abort();
+        ESP_LOGW(TAG, "no se pudo crear el cliente MQTT (revisar "
+                      "mqtt_broker_uri en secrets.ini): sin MQTT");
+        return false;
     }
+    return true;
 }
 
 void mqtt_link_start(void)

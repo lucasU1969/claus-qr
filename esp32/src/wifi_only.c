@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "nvs_flash.h"
+#include "sdkconfig.h"
 
 #include "wifi_only.h"
 
@@ -50,18 +51,21 @@ static void on_ip_event(void *arg, esp_event_base_t base,
     ESP_LOGI(TAG, "got IP " IPSTR, IP2STR(&ev->ip_info.ip));
 }
 
-void wifi_only_start(void)
+bool wifi_only_start(void)
 {
-    if (strcmp(WIFI_SSID, "TODO_ssid") == 0) {
-        ESP_LOGE(TAG, "falta esp32/secrets.ini (ver secrets.ini.example)");
-    }
-
+    // NVS hace falta aunque no haya WiFi: Bluetooth guarda ahi el emparejamiento.
     esp_err_t r = nvs_flash_init();
     if (r == ESP_ERR_NVS_NO_FREE_PAGES || r == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
         r = nvs_flash_init();
     }
     ESP_ERROR_CHECK(r);
+
+    if (strcmp(WIFI_SSID, "TODO_ssid") == 0) {
+        ESP_LOGW(TAG, "falta esp32/secrets.ini (ver secrets.ini.example): "
+                      "sin WiFi");
+        return false;
+    }
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_t *netif = esp_netif_create_default_wifi_sta();
@@ -82,5 +86,10 @@ void wifi_only_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wcfg));
     ESP_ERROR_CHECK(esp_wifi_start());
+#if CONFIG_BT_ENABLED
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));
+#else
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+#endif
+    return true;
 }

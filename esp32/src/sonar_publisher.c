@@ -38,8 +38,10 @@ static void publish_task(void *arg)
             (unsigned long)r.ts_ms);
         if (n <= 0 || n >= (int)sizeof msg) continue;
 
-        esp_mqtt_client_publish(mqtt_link_get_client(), TOPIC_SONAR_STATE,
-                                msg, n, 0, 0);
+        esp_mqtt_client_handle_t client = mqtt_link_get_client();
+        if (client) {
+            esp_mqtt_client_publish(client, TOPIC_SONAR_STATE, msg, n, 0, 0);
+        }
     }
 }
 

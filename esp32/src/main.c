@@ -4,6 +4,7 @@
 //   laptop --MQTT barco/motor/cmd-->    ESP32 --PWM + IN1..IN4--> puente H
 //   laptop <--MQTT barco/motor/state--  ESP32
 //   laptop <--MQTT barco/sonar/state--  ESP32
+//   joystick PS4 --Bluetooth-->         ESP32 (mismos comandos, en duty)
 //
 // Sin encoders: el setpoint en RPM se convierte a duty con la curva calibrada
 // de cada motor (motor_calibration.h). Es control en lazo abierto.
@@ -16,6 +17,7 @@
 #include "motor_cmd_subscriber.h"
 #include "motor_state_publisher.h"
 #include "sonar_publisher.h"
+#include "joystick.h"
 
 static const char *TAG = "barco";
 
@@ -24,12 +26,16 @@ void app_main(void)
     // Primero los motores: quedan apagados antes de levantar la red.
     motor_task_start();
 
-    wifi_only_start();
-    mqtt_link_init();
-    motor_cmd_subscriber_init();
-    mqtt_link_start();
-    motor_state_publisher_start();
+    // Sin secrets.ini no hay WiFi ni MQTT, pero el joystick funciona igual.
+    if (wifi_only_start() && mqtt_link_init()) {
+        motor_cmd_subscriber_init();
+        mqtt_link_start();
+        motor_state_publisher_start();
+        ESP_LOGI(TAG, "esperando comandos en %s", TOPIC_MOTOR_CMD);
+    } else {
+        ESP_LOGW(TAG, "sin WiFi/MQTT: solo joystick");
+    }
     sonar_publisher_start();
 
-    ESP_LOGI(TAG, "listo: esperando comandos en %s", TOPIC_MOTOR_CMD);
+    joystick_run();
 }

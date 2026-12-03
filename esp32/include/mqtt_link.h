@@ -13,6 +13,8 @@
 #define TOPIC_MOTOR_STATE  TOPIC_PREFIX "/motor/state"
 #define TOPIC_SONAR_STATE  TOPIC_PREFIX "/sonar/state"
 
-void mqtt_link_init(void);
+#include <stdbool.h>
+
+bool mqtt_link_init(void);
 void mqtt_link_start(void);
 esp_mqtt_client_handle_t mqtt_link_get_client(void);

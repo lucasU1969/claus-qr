@@ -8,6 +8,7 @@
 #include "esp_log.h"
 
 static const char *TAG = "motor_cmd";
+static bool s_connected;
 
 static void on_data(const esp_mqtt_event_handle_t ev)
 {
@@ -39,12 +40,16 @@ static void on_mqtt_event(void *arg, esp_event_base_t base,
 
     switch ((esp_mqtt_event_id_t)id) {
     case MQTT_EVENT_CONNECTED:
+        s_connected = true;
         esp_mqtt_client_subscribe(ev->client, TOPIC_MOTOR_CMD, 0);
         ESP_LOGI(TAG, "conectado, sub a %s", TOPIC_MOTOR_CMD);
         break;
     case MQTT_EVENT_DISCONNECTED:
-        motor_task_stop_all();
-        ESP_LOGW(TAG, "broker desconectado -> motores detenidos");
+        if (s_connected) {
+            s_connected = false;
+            motor_task_stop_all();
+            ESP_LOGW(TAG, "broker desconectado -> motores detenidos");
+        }
         break;
     case MQTT_EVENT_DATA:
         on_data(ev);

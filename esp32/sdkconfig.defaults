@@ -1,6 +1,31 @@
 CONFIG_FREERTOS_HZ=1000
 CONFIG_ESP_TASK_WDT_EN=y
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
+
+# ---- Bluetooth: joystick de PS4 con Bluepad32 (ver scripts/instalar_bluepad32.sh)
+# app_main termina corriendo el loop de BTstack: por eso el stack de 8 KB.
+# Bluedroid no se usa: BTstack habla directo con el controlador.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_CONTROLLER_ONLY=y
+CONFIG_BTDM_CTRL_MODE_BTDM=y
+# Al menos uno mas que CONFIG_BLUEPAD32_MAX_DEVICES.
+CONFIG_BTDM_CTRL_BR_EDR_MAX_ACL_CONN=5
+CONFIG_BTDM_CTRL_BLE_MAX_CONN=5
+CONFIG_BTDM_CTRL_BR_EDR_MAX_SYNC_CONN=0
+CONFIG_BTDM_CTRL_AUTO_LATENCY=y
+CONFIG_BTDM_CTRL_MODEM_SLEEP=n
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_USE_STATS_FORMATTING_FUNCTIONS=y
+CONFIG_BLUEPAD32_MAX_DEVICES=4
+CONFIG_BLUEPAD32_PLATFORM_CUSTOM=y
+# Sin la consola interactiva de Bluepad32: el monitor queda solo para logs.
+CONFIG_BLUEPAD32_USB_CONSOLE_ENABLE=n
+# El DS4 usa Bluetooth Classic: sin BLE hay menos trafico compitiendo con WiFi.
+CONFIG_BLUEPAD32_ENABLE_BLE_BY_DEFAULT=n
+CONFIG_BTSTACK_AUDIO=n
+# WiFi + Bluetooth no entran en la IRAM: el camino de recepcion del WiFi pasa a
+# flash. Baja el throughput maximo, que aca sobra (MQTT manda bytes por segundo).
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
