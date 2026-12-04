@@ -10,3 +10,4 @@ tests/test_motor_logic
 tests/test_cmd_parser
 tests/test_sonar_logic
 tests/test_joy_logic
+tests/test_bat_logic
