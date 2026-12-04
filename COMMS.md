@@ -8,6 +8,7 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 | `barco/motor/state` | ESP32 -> laptop | 0   | Estado de ambos, a 10 Hz.  |
 | `barco/sonar/state` | ESP32 -> laptop | 0   | Un mensaje por medicion.   |
 | `barco/bat/state`   | ESP32 -> laptop | 0   | Bateria, a 1 Hz.           |
+| `barco/imu/state`   | ESP32 -> laptop | 0   | Rumbo e inclinacion, 20 Hz.|
 
 ## `barco/motor/cmd`
 
@@ -75,8 +76,27 @@ Donde:
 |----------|--------------------------------------------------------------------|
 | `v`      | Tension del pack (V), filtrada.                                    |
 | `pct`    | Carga **aproximada**. Con los motores andando marca de menos.      |
-| `nivel`  | `ok`, `baja` (< 7.0 V), `critica` (< 6.6 V) o `sin_bateria`.       |
+| `nivel`  | `ok`, `baja` (< 7.0 V), `critica` (< 6.6 V) o `sin_bateria` (< 5.5 V: ESP32 por USB).       |
 | `pin_mv` | Tension en GPIO35, sin filtrar. Sirve para revisar el divisor.     |
 
 El nivel cambia solo si se sostiene 3 s (`BAT_HOLD_MS`), y para volver a uno
 mejor hay que superar el umbral por 0.15 V. Umbrales en `config.h`.
+
+## `barco/imu/state`
+
+MPU-6050, a 20 Hz (`IMU_PUBLISH_MS`).
+
+```json
+{"rumbo":92.4,"giro_dps":-0.3,"roll":1.2,"pitch":-0.8,"estado":"ok","ts_ms":14532}
+```
+
+| Clave      | Significado                                                       |
+|------------|-------------------------------------------------------------------|
+| `rumbo`    | Grados girados desde el arranque, 0..360, crece hacia estribor. **Relativo**: deriva unos grados por minuto. |
+| `giro_dps` | Velocidad de giro (grad/s), > 0 hacia estribor.                   |
+| `roll`     | Escora (grados), > 0 estribor abajo.                              |
+| `pitch`    | Cabeceo (grados), > 0 proa arriba.                                |
+| `estado`   | `iniciando`, `calibrando` (no mover el barco), `ok` o `falla`.    |
+
+Al arrancar calibra el giroscopio ~1 s: si el barco se mueve, repite. Los ejes
+del barco salen de `IMU_FORWARD` / `IMU_UP` en `config.h`.

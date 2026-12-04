@@ -5,6 +5,7 @@
 //   laptop <--MQTT barco/motor/state--  ESP32
 //   laptop <--MQTT barco/sonar/state--  ESP32
 //   laptop <--MQTT barco/bat/state----  ESP32 (divisor en GPIO35)
+//   laptop <--MQTT barco/imu/state----  ESP32 (MPU-6050 por I2C)
 //   joystick PS4 --Bluetooth-->         ESP32 (mismos comandos, en duty)
 //
 // Sin encoders: el setpoint en RPM se convierte a duty con la curva calibrada
@@ -19,6 +20,7 @@
 #include "motor_state_publisher.h"
 #include "sonar_publisher.h"
 #include "bat_monitor.h"
+#include "imu_monitor.h"
 #include "joystick.h"
 
 static const char *TAG = "barco";
@@ -39,6 +41,7 @@ void app_main(void)
     }
     sonar_publisher_start();
     bat_monitor_start();
+    imu_monitor_start();
 
     joystick_run();
 }

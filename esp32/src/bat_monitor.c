@@ -83,16 +83,13 @@ static int read_pin_mv(void)
 
 static void publish(const bat_status_t *st)
 {
-    esp_mqtt_client_handle_t client = mqtt_link_get_client();
-    if (!client) return;
-
     char msg[128];
     int n = snprintf(msg, sizeof msg,
         "{\"v\":%.2f,\"pct\":%d,\"nivel\":\"%s\",\"pin_mv\":%d,\"ts_ms\":%lu}",
         st->pack_v, st->percent, bat_level_name(st->level), st->pin_mv,
         (unsigned long)pdTICKS_TO_MS(xTaskGetTickCount()));
     if (n > 0 && n < (int)sizeof msg) {
-        esp_mqtt_client_publish(client, TOPIC_BAT_STATE, msg, n, 0, 0);
+        mqtt_link_publish(TOPIC_BAT_STATE, msg, n);
     }
 }
 

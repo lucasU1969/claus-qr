@@ -10,8 +10,8 @@ Los numeros viven en `esp32/include/pins.h`.
 | Driver, motor B  | IN3   | 32       | si       |                                          |
 | Driver, motor B  | IN4   | 4        | si       |                                          |
 | Driver, motor B  | ENB   | 33       | si       | PWM 20 kHz (LEDC). Quitar jumper.        |
-| MPU-6050         | SCL   | 22       | no       | AD0 a GND: direccion 0x68.               |
-| MPU-6050         | SDA   | 21       | no       |                                          |
+| MPU-6050         | SCL   | 22       | si       | AD0 a GND: direccion 0x68.               |
+| MPU-6050         | SDA   | 21       | si       |                                          |
 | HC-SR04 1        | TRIG  | 18       | si       |                                          |
 | HC-SR04 1        | ECHO  | 34       | si       | Solo entrada.                            |
 | HC-SR04 2        | TRIG  | 19       | si       |                                          |

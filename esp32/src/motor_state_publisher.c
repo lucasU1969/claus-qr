@@ -41,9 +41,7 @@ static void publish_task(void *arg)
                          (unsigned long)pdTICKS_TO_MS(xTaskGetTickCount()));
         if (n <= 0 || n >= (int)sizeof msg) continue;
 
-        // QoS 0: si no hay conexion el mensaje simplemente se descarta.
-        esp_mqtt_client_publish(mqtt_link_get_client(), TOPIC_MOTOR_STATE,
-                                msg, n, 0, 0);
+        mqtt_link_publish(TOPIC_MOTOR_STATE, msg, n);
     }
 }
 

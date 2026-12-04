@@ -67,8 +67,10 @@
 #define BAT_CRITICAL_V         6.6f
 // Para volver a un nivel mejor hay que superar el umbral por esto.
 #define BAT_HYST_V             0.15f
-// Debajo de esto no hay bateria (interruptor apagado, solo USB).
-#define BAT_ABSENT_V           3.0f
+// Debajo de esto no hay bateria: el ESP32 esta por USB. Con el pack por
+// debajo de ~5.5 V el buck ya no alimenta al ESP32, y con el interruptor
+// apagado el divisor lee ~4.9 V (los 5 V del USB vuelven por el buck).
+#define BAT_ABSENT_V           5.5f
 
 // Una medicion cada BAT_SAMPLE_MS, promediando BAT_OVERSAMPLE lecturas del ADC.
 #define BAT_SAMPLE_MS          100
@@ -79,6 +81,31 @@
 // baja la tension ~150 ms.
 #define BAT_HOLD_MS            3000
 #define BAT_PUBLISH_MS         1000
+
+// ---- IMU MPU-6050 (I2C en GPIO21/22) ----
+
+// Montaje: que flecha del modulo apunta a la proa y cual hacia arriba. 
+// Tienen que ser ejes distintos. Al arrancar, si la gravedad no cae 
+// sobre IMU_UP el monitor avisa.
+#define IMU_FORWARD            IMU_AXIS_X_POS
+#define IMU_UP                 IMU_AXIS_Z_POS
+
+// 100 kHz: los pull-ups de 4.7k del GY-521 no alcanzan para 400 kHz.
+#define IMU_I2C_HZ             100000
+#define IMU_SAMPLE_MS          10      // 100 Hz
+
+// Calibracion del giroscopio al arrancar, con el barco quieto: promedia
+// IMU_CAL_SAMPLES lecturas. Si en ese tiempo algun eje varia mas de
+// IMU_CAL_MAX_RANGE_DPS, se movio y se repite.
+#define IMU_CAL_SAMPLES        100
+#define IMU_CAL_MAX_RANGE_DPS  2.0f
+
+// Filtro exponencial de roll y pitch (el acelerometro ve la vibracion).
+#define IMU_TILT_ALPHA         0.1f
+
+// Lecturas fallidas seguidas antes de reiniciar el bus y el sensor.
+#define IMU_MAX_FAILS          3
+#define IMU_PUBLISH_MS         50      // 20 Hz
 
 // ---- Joystick de PS4 (Bluetooth, Bluepad32) ----
 

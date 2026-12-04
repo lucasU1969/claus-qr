@@ -34,6 +34,9 @@ esp32/src/
   sonar_publisher.c          barco/sonar/state
   bat_logic.c                tension -> nivel y carga (sin hardware)
   bat_monitor.c              ADC de la bateria, barco/bat/state
+  mpu6050.c                  driver I2C del MPU-6050 (de la practica 3)
+  imu_logic.c                ejes, calibracion, rumbo, roll/pitch (sin hardware)
+  imu_monitor.c              IMU a 100 Hz, barco/imu/state
   joy_logic.c                joystick -> duty: armado, mezcla (sin hardware)
   joystick.c                 joystick de PS4 por Bluetooth (Bluepad32)
 scripts/instalar_bluepad32.sh  baja Bluepad32 a esp32/components/
@@ -152,6 +155,15 @@ Si un sensor tiene un sesgo constante en todas las distancias, corregirlo con
 4. Medir el pack con el multimetro y poner en `BAT_CAL_FACTOR` la division
    (multimetro / ESP32). Reflashear y comprobar que coinciden.
 
+## Prueba de IMU
+
+1. Al arrancar, con el barco quieto: `MPU-6050 listo` y `bias del
+   giroscopio`. Si aparece `la gravedad no cae sobre IMU_UP`, el montaje no
+   coincide con `IMU_FORWARD` / `IMU_UP` en `config.h`.
+2. Quieto 1 minuto: el rumbo cambia menos de ~2 grados.
+3. Girar el barco 90 grados a estribor: el rumbo sube ~90. A babor, baja.
+4. Inclinar a estribor: `roll` positivo. Levantar la proa: `pitch` positivo.
+
 ## Tests
 
 ```
@@ -163,5 +175,5 @@ antes, o pasar `IDF=/ruta/al/esp-idf`).
 
 ## Pendiente
 
-MPU-6050, tercer HC-SR04, compensar el duty con la tension de la bateria,
+Tercer HC-SR04, compensar el duty con la tension de la bateria,
 buzzer y navegacion.
