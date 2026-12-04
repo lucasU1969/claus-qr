@@ -7,6 +7,7 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 | `barco/motor/cmd`   | laptop -> ESP32 | 0   | Setpoints o parada.        |
 | `barco/motor/state` | ESP32 -> laptop | 0   | Estado de ambos, a 10 Hz.  |
 | `barco/sonar/state` | ESP32 -> laptop | 0   | Un mensaje por medicion.   |
+| `barco/bat/state`   | ESP32 -> laptop | 0   | Bateria, a 1 Hz.           |
 
 ## `barco/motor/cmd`
 
@@ -60,3 +61,22 @@ Los sonares habilitados se miden por turnos de 60 ms (con dos, ~8 Hz cada uno).
 | `sin_eco`        | ECHO nunca subio: cableado, alimentacion o sensor.           |
 | `fuera_de_rango` | Sin obstaculo, o fuera de 20..4000 mm. `mm` es 0.            |
 | `eco_trabado`    | ECHO ya estaba en alto antes de disparar.                    |
+
+## `barco/bat/state`
+
+Tension de las baterías, una vez por segundo (`BAT_PUBLISH_MS`).
+
+```json
+{"v":7.84,"pct":72,"nivel":"ok","pin_mv":1600,"ts_ms":14532}
+```
+
+Donde:
+| Clave    | Significado                                                        |
+|----------|--------------------------------------------------------------------|
+| `v`      | Tension del pack (V), filtrada.                                    |
+| `pct`    | Carga **aproximada**. Con los motores andando marca de menos.      |
+| `nivel`  | `ok`, `baja` (< 7.0 V), `critica` (< 6.6 V) o `sin_bateria`.       |
+| `pin_mv` | Tension en GPIO35, sin filtrar. Sirve para revisar el divisor.     |
+
+El nivel cambia solo si se sostiene 3 s (`BAT_HOLD_MS`), y para volver a uno
+mejor hay que superar el umbral por 0.15 V. Umbrales en `config.h`.

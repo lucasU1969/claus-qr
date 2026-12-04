@@ -12,6 +12,7 @@
 #define TOPIC_MOTOR_CMD    TOPIC_PREFIX "/motor/cmd"
 #define TOPIC_MOTOR_STATE  TOPIC_PREFIX "/motor/state"
 #define TOPIC_SONAR_STATE  TOPIC_PREFIX "/sonar/state"
+#define TOPIC_BAT_STATE    TOPIC_PREFIX "/bat/state"
 
 #include <stdbool.h>
 

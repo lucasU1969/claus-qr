@@ -5,10 +5,11 @@ CJSON := $(IDF)/components/json/cJSON
 CFLAGS := -std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined \
           -I../esp32/include
 
-all: test_motor_logic test_cmd_parser test_sonar_logic
+all: test_motor_logic test_cmd_parser test_sonar_logic test_bat_logic
 	./test_motor_logic
 	./test_cmd_parser
 	./test_sonar_logic
+	./test_bat_logic
 
 test_motor_logic: test_motor_logic.c ../esp32/src/motor_logic.c
 	$(CC) $(CFLAGS) $^ -o $@ -lm
@@ -19,7 +20,10 @@ test_cmd_parser: test_cmd_parser.c ../esp32/src/cmd_parser.c $(CJSON)/cJSON.c
 test_sonar_logic: test_sonar_logic.c ../esp32/src/sonar_logic.c
 	$(CC) $(CFLAGS) $^ -o $@
 
+test_bat_logic: test_bat_logic.c ../esp32/src/bat_logic.c
+	$(CC) $(CFLAGS) $^ -o $@ -lm
+
 clean:
-	rm -f test_motor_logic test_cmd_parser test_sonar_logic
+	rm -f test_motor_logic test_cmd_parser test_sonar_logic test_bat_logic
 
 .PHONY: all clean

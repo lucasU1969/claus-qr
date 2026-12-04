@@ -2,7 +2,7 @@
 
 Los numeros viven en `esp32/include/pins.h`.
 
-| Dispositivo      | Senal | GPIO     | Firmware | Notas                                    |
+| Dispositivo      | Señal | GPIO     | Firmware | Notas                                    |
 |------------------|-------|----------|----------|------------------------------------------|
 | Driver, motor A  | ENA   | 25       | si       | PWM 20 kHz (LEDC). Quitar jumper.        |
 | Driver, motor A  | IN1   | 26       | si       |                                          |
@@ -18,7 +18,7 @@ Los numeros viven en `esp32/include/pins.h`.
 | HC-SR04 2        | ECHO  | 13       | si       |                                          |
 | HC-SR04 3        | TRIG  | 23       | no       |                                          |
 | HC-SR04 3        | ECHO  | 36 (VP)  | no       | Solo entrada. Sin instalar. Ver abajo.   |
-| Divisor bateria  | -     | 35       | no       | ADC1_CH7 (ADC1 convive con WiFi).        |
+| Divisor bateria  | -     | 35       | si       |         |
 | Buzzer           | -     | 16       | no       | Libre en WROOM; en WROVER lo usa PSRAM.  |
 
 Los HC-SR04 se alimentan con 3.3 V de la ESP32 (sin divisor en ECHO). El

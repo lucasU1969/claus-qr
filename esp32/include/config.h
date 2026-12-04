@@ -50,6 +50,36 @@
 #define SONAR_MIN_MM           20
 #define SONAR_MAX_MM           4000
 
+// ---- Bateria (2S 18650, divisor resistivo en GPIO35) ----
+
+// Divisor: + del pack -> R_TOP -> GPIO35 -> R_BOTTOM -> GND.
+#define BAT_R_TOP_OHM          39000.0f
+#define BAT_R_BOTTOM_OHM       10000.0f
+// Ajuste fino: (tension medida con el multimetro) / (tension que informa el
+// ESP32). Corrige la tolerancia de las resistencias y del ADC.
+// Medido con fuente de 7.00 V: el ESP32 marcaba 7.16 V.
+#define BAT_CAL_FACTOR         0.978f
+
+#define BAT_CELLS              2
+
+// Umbrales del pack (2S): 3.5 V y 3.3 V por celda.
+#define BAT_LOW_V              7.0f
+#define BAT_CRITICAL_V         6.6f
+// Para volver a un nivel mejor hay que superar el umbral por esto.
+#define BAT_HYST_V             0.15f
+// Debajo de esto no hay bateria (interruptor apagado, solo USB).
+#define BAT_ABSENT_V           3.0f
+
+// Una medicion cada BAT_SAMPLE_MS, promediando BAT_OVERSAMPLE lecturas del ADC.
+#define BAT_SAMPLE_MS          100
+#define BAT_OVERSAMPLE         16
+// Filtro exponencial: con 0.1 y 100 ms tarda ~1 s en seguir un cambio.
+#define BAT_FILTER_ALPHA       0.1f
+// Un nivel nuevo tiene que sostenerse este tiempo: el arranque de un motor
+// baja la tension ~150 ms.
+#define BAT_HOLD_MS            3000
+#define BAT_PUBLISH_MS         1000
+
 // ---- Joystick de PS4 (Bluetooth, Bluepad32) ----
 
 // Duty con el que arranca el motor y duty con el stick a fondo. 

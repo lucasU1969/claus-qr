@@ -32,6 +32,8 @@ esp32/src/
   sonar_logic.c              eco -> distancia (sin hardware)
   sonar_task.c               HC-SR04 por interrupciones
   sonar_publisher.c          barco/sonar/state
+  bat_logic.c                tension -> nivel y carga (sin hardware)
+  bat_monitor.c              ADC de la bateria, barco/bat/state
   joy_logic.c                joystick -> duty: armado, mezcla (sin hardware)
   joystick.c                 joystick de PS4 por Bluetooth (Bluepad32)
 scripts/instalar_bluepad32.sh  baja Bluepad32 a esp32/components/
@@ -138,6 +140,18 @@ Repetir con los motores girando.
 Si un sensor tiene un sesgo constante en todas las distancias, corregirlo con
 `SONAR_x_OFFSET_MM` en `config.h` (el error medido con el signo cambiado).
 
+## Prueba de bateria
+
+1. Antes de conectar el divisor a GPIO35, medir con el multimetro la tension
+   del punto medio con la bateria llena: tiene que ser menor a 3.1 V.
+2. Poner en `config.h` los valores de `BAT_R_TOP_OHM` y `BAT_R_BOTTOM_OHM`
+   que esten soldados (por defecto 39k / 10k).
+3. En el monitor aparece cada 10 s `bateria: ok 7.84 V (72 %), pin 1600 mV`
+   (y enseguida si cambia el nivel). Con el interruptor apagado y el ESP32
+   por USB, marca `sin_bateria`.
+4. Medir el pack con el multimetro y poner en `BAT_CAL_FACTOR` la division
+   (multimetro / ESP32). Reflashear y comprobar que coinciden.
+
 ## Tests
 
 ```
@@ -149,5 +163,5 @@ antes, o pasar `IDF=/ruta/al/esp-idf`).
 
 ## Pendiente
 
-MPU-6050, tercer HC-SR04, medicion de bateria (y compensar el duty con la tension),
+MPU-6050, tercer HC-SR04, compensar el duty con la tension de la bateria,
 buzzer y navegacion.
