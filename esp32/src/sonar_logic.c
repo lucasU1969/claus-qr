@@ -5,7 +5,7 @@
 #define SOUND_UM_PER_US  343u
 
 sonar_result_t sonar_evaluate(bool rose, bool fell, uint32_t echo_us,
-                              int offset_mm)
+                              float scale, int offset_mm)
 {
     if (!rose) return (sonar_result_t){ .status = SONAR_NO_ECHO };
     if (!fell) return (sonar_result_t){ .status = SONAR_OUT_OF_RANGE };
@@ -15,10 +15,11 @@ sonar_result_t sonar_evaluate(bool rose, bool fell, uint32_t echo_us,
         return (sonar_result_t){ .status = SONAR_OUT_OF_RANGE,
                                  .echo_us = echo_us };
     }
-    int64_t corrected = (int64_t)mm + offset_mm;
-    if (corrected < 0) corrected = 0;
+    // float: el ESP32 tiene FPU de simple precision.
+    float corrected = (float)mm * scale + (float)offset_mm;
+    uint32_t out = corrected > 0.0f ? (uint32_t)(corrected + 0.5f) : 0;
     return (sonar_result_t){ .status = SONAR_OK, .echo_us = echo_us,
-                             .mm = (uint32_t)corrected };
+                             .mm = out };
 }
 
 const char *sonar_status_name(sonar_status_t s)

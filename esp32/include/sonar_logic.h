@@ -17,9 +17,10 @@ typedef struct {
     uint32_t       mm;        // valido solo con SONAR_OK
 } sonar_result_t;
 
-// rose / fell: se vio el flanco de subida / bajada de ECHO. offset_mm corrige
-// el sesgo del sensor; el rango se evalua antes de corregir.
+// rose / fell: se vio el flanco de subida / bajada de ECHO. La distancia se
+// corrige como medido * scale + offset_mm (error de escala y sesgo del
+// sensor); el rango se evalua antes de corregir.
 sonar_result_t sonar_evaluate(bool rose, bool fell, uint32_t echo_us,
-                              int offset_mm);
+                              float scale, int offset_mm);
 
 const char *sonar_status_name(sonar_status_t s);

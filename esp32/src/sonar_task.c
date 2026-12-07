@@ -23,13 +23,17 @@ _Static_assert(SONAR_1_ENABLED || SONAR_2_ENABLED || SONAR_3_ENABLED,
 typedef struct {
     gpio_num_t trig, echo;
     bool       enabled;
+    float      scale;
     int        offset_mm;
 } sonar_hw_t;
 
 static const sonar_hw_t HW[SONAR_COUNT] = {
-    { PIN_US1_TRIG, PIN_US1_ECHO, SONAR_1_ENABLED, SONAR_1_OFFSET_MM },
-    { PIN_US2_TRIG, PIN_US2_ECHO, SONAR_2_ENABLED, SONAR_2_OFFSET_MM },
-    { PIN_US3_TRIG, PIN_US3_ECHO, SONAR_3_ENABLED, SONAR_3_OFFSET_MM },
+    { PIN_US1_TRIG, PIN_US1_ECHO, SONAR_1_ENABLED,
+      SONAR_1_SCALE, SONAR_1_OFFSET_MM },
+    { PIN_US2_TRIG, PIN_US2_ECHO, SONAR_2_ENABLED,
+      SONAR_2_SCALE, SONAR_2_OFFSET_MM },
+    { PIN_US3_TRIG, PIN_US3_ECHO, SONAR_3_ENABLED,
+      SONAR_3_SCALE, SONAR_3_OFFSET_MM },
 };
 
 // Captura del pulso en curso. Solo hay una interrupcion de ECHO habilitada a
@@ -108,7 +112,7 @@ static sonar_result_t measure(const sonar_hw_t *hw)
     int64_t rise = s_rise_us, fall = s_fall_us;
     return sonar_evaluate(rise != 0, fall != 0,
                           fall ? (uint32_t)(fall - rise) : 0,
-                          hw->offset_mm);
+                          hw->scale, hw->offset_mm);
 }
 
 static void sonar_task(void *arg)

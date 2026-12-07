@@ -38,11 +38,19 @@
 #define SONAR_2_ENABLED        1
 #define SONAR_3_ENABLED        1
 
-// Correccion en mm que se SUMA a cada medicion valida: el error que informa
-// scripts/sonar_stats.py con el signo cambiado (si marca 10 mm de mas, -10).
-#define SONAR_1_OFFSET_MM      0
-#define SONAR_2_OFFSET_MM      0
+// Calibracion de cada sensor: mm = medido * SCALE + OFFSET_MM, aplicada a
+// cada medicion valida. Los dos valores salen de
+// scripts/sonar_stats.py --ajuste (recta por varias distancias). Con una sola
+// distancia, dejar SCALE en 1 y poner en OFFSET_MM el error con el signo
+// cambiado (si marca 10 mm de mas, -10).
+#define SONAR_1_SCALE          1.0271f
+#define SONAR_2_SCALE          1.0197f
+#define SONAR_3_SCALE          1.000f
+#define SONAR_1_OFFSET_MM      4
+#define SONAR_2_OFFSET_MM      1
 #define SONAR_3_OFFSET_MM      0
+
+
 
 // Se mide un sensor por turno, para que no escuchen el eco de otro.
 #define SONAR_SLOT_MS          60

@@ -134,17 +134,7 @@ en ese sentido.
 
 ## Prueba de sonares
 
-Habilitados los tres (`SONAR_x_ENABLED` en `config.h`). Con un objeto plano
-y perpendicular a 100, 500, 1000 y 2000 mm del sensor:
-
-```
-scripts/sonar_stats.py --sensor 1 --real-mm 500
-```
-
-Repetir con los motores girando.
-
-Si un sensor tiene un sesgo constante en todas las distancias, corregirlo con
-`SONAR_x_OFFSET_MM` en `config.h` (el error medido con el signo cambiado).
+Listo para sensores 1 y 2. Parámetros en [text](esp32/include/config.h).
 
 ## Prueba de bateria
 
