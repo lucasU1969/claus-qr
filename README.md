@@ -37,11 +37,14 @@ esp32/src/
   mpu6050.c                  driver I2C del MPU-6050 (de la practica 3)
   imu_logic.c                ejes, calibracion, rumbo, roll/pitch (sin hardware)
   imu_monitor.c              IMU a 100 Hz, barco/imu/state
+  estado_barco.c             foto de todos los sensores, con la edad de cada dato
+  telemetria.c               barco/telemetria a 10 Hz
   joy_logic.c                joystick -> duty: armado, mezcla (sin hardware)
   joystick.c                 joystick de PS4 por Bluetooth (Bluepad32)
 scripts/instalar_bluepad32.sh  baja Bluepad32 a esp32/components/
 scripts/motores.sh           envia un setpoint desde la laptop
 scripts/sonar_stats.py       resumen de las mediciones de los sonares
+scripts/telemetria.py        graba barco/telemetria y mide si llega estable
 tests/                       tests en la PC
 ```
 
@@ -131,7 +134,7 @@ en ese sentido.
 
 ## Prueba de sonares
 
-Habilitados el 1 y el 2 (`SONAR_x_ENABLED` en `config.h`). Con un objeto plano
+Habilitados los tres (`SONAR_x_ENABLED` en `config.h`). Con un objeto plano
 y perpendicular a 100, 500, 1000 y 2000 mm del sensor:
 
 ```
@@ -163,6 +166,19 @@ Si un sensor tiene un sesgo constante en todas las distancias, corregirlo con
 2. Quieto 1 minuto: el rumbo cambia menos de ~2 grados.
 3. Girar el barco 90 grados a estribor: el rumbo sube ~90. A babor, baja.
 4. Inclinar a estribor: `roll` positivo. Levantar la proa: `pitch` positivo.
+
+## Telemetria
+
+Todo el barco llega junto en `barco/telemetria` a 10 Hz (formato en
+`COMMS.md`). Para grabarlo y ver si llega estable:
+
+```
+scripts/telemetria.py --segundos 60 --csv datos/telemetria.csv
+```
+
+Informa la frecuencia recibida, el jitter (en el ESP32 y en la llegada a la
+laptop), los mensajes perdidos y cuantas veces cada sensor tuvo un dato viejo.
+El CSV sirve para graficar.
 
 ## Tests
 

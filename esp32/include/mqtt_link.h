@@ -14,6 +14,7 @@
 #define TOPIC_SONAR_STATE  TOPIC_PREFIX "/sonar/state"
 #define TOPIC_BAT_STATE    TOPIC_PREFIX "/bat/state"
 #define TOPIC_IMU_STATE    TOPIC_PREFIX "/imu/state"
+#define TOPIC_TELEMETRIA   TOPIC_PREFIX "/telemetria"
 
 #include <stdbool.h>
 

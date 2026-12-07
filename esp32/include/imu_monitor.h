@@ -2,6 +2,8 @@
 // calcula rumbo e inclinacion (imu_logic.c) y publica en TOPIC_IMU_STATE.
 #pragma once
 
+#include <stdint.h>
+
 typedef enum {
     IMU_STATE_INIT = 0,      // esperando al sensor
     IMU_STATE_CALIBRATING,   // midiendo el bias: no mover el barco
@@ -15,6 +17,7 @@ typedef struct {
     float yaw_rate_dps;   // > 0 girando a estribor
     float roll_deg;       // > 0 estribor abajo
     float pitch_deg;      // > 0 proa arriba
+    uint32_t ts_ms;       // ultima lectura buena (esp_timer, ms); 0: ninguna
 } imu_status_t;
 
 // Si el sensor no esta, lo informa y lo sigue buscando: no frena el arranque.

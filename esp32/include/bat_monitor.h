@@ -11,6 +11,7 @@ typedef struct {
     int         pin_mv;    // tension en el pin, sin filtrar (mV)
     int         percent;   // carga aproximada
     bat_level_t level;
+    uint32_t    ts_ms;     // cuando se midio (esp_timer, ms desde el arranque)
 } bat_status_t;
 
 // Si el ADC no arranca lo informa en el monitor y sigue sin bateria.

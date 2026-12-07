@@ -149,6 +149,7 @@ static void run(const float bias[3], imu_att_t *att)
 
         const imu_status_t st = {
             .state        = IMU_STATE_OK,
+            .ts_ms        = now_ms(),
             .heading_deg  = att->heading_deg,
             .yaw_rate_dps = att->yaw_rate_dps,
             .roll_deg     = att->roll_deg,

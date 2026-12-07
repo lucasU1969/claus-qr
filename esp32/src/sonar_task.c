@@ -39,6 +39,10 @@ static volatile int64_t s_fall_us;
 static TaskHandle_t     s_task;
 static QueueHandle_t    s_out;
 
+// Ultima medicion de cada sensor (seq 0: todavia no midio).
+static sonar_reading_t  s_last[SONAR_COUNT];
+static portMUX_TYPE     s_last_lock = portMUX_INITIALIZER_UNLOCKED;
+
 static void IRAM_ATTR echo_isr(void *arg)
 {
     gpio_num_t pin = (gpio_num_t)(intptr_t)arg;
@@ -125,6 +129,9 @@ static void sonar_task(void *arg)
                 .ts_ms  = (uint32_t)(esp_timer_get_time() / 1000),
                 .result = measure(&HW[i]),
             };
+            taskENTER_CRITICAL(&s_last_lock);
+            s_last[i] = r;
+            taskEXIT_CRITICAL(&s_last_lock);
             xQueueSend(s_out, &r, 0);
             vTaskDelayUntil(&last, pdMS_TO_TICKS(SONAR_SLOT_MS));
         }
@@ -138,4 +145,13 @@ void sonar_task_start(QueueHandle_t out)
                                 SONAR_TASK_PRIO, &s_task, SONAR_CORE) != pdPASS) {
         abort();
     }
+}
+
+bool sonar_task_last(int id, sonar_reading_t *out)
+{
+    if (id < 1 || id > SONAR_COUNT) return false;
+    taskENTER_CRITICAL(&s_last_lock);
+    *out = s_last[id - 1];
+    taskEXIT_CRITICAL(&s_last_lock);
+    return out->seq != 0;
 }

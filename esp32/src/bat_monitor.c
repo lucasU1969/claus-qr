@@ -10,6 +10,7 @@
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 #define BAT_TASK_PRIO    2
 #define BAT_STACK_BYTES  4096
@@ -130,6 +131,7 @@ static void bat_task(void *arg)
             .percent = logic.level == BAT_ABSENT ? 0
                                                  : bat_percent(logic.v_filt),
             .level   = logic.level,
+            .ts_ms   = (uint32_t)(esp_timer_get_time() / 1000),
         };
         taskENTER_CRITICAL(&s_lock);
         s_status = st;

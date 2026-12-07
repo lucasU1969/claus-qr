@@ -12,3 +12,4 @@ tests/test_sonar_logic
 tests/test_joy_logic
 tests/test_bat_logic
 tests/test_imu_logic
+datos/telemetria.csv

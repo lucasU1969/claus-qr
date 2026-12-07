@@ -9,6 +9,7 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 | `barco/sonar/state` | ESP32 -> laptop | 0   | Un mensaje por medicion.   |
 | `barco/bat/state`   | ESP32 -> laptop | 0   | Bateria, a 1 Hz.           |
 | `barco/imu/state`   | ESP32 -> laptop | 0   | Rumbo e inclinacion, 20 Hz.|
+| `barco/telemetria`  | ESP32 -> laptop | 0   | Todo el barco, 10 Hz.      |
 
 ## `barco/motor/cmd`
 
@@ -100,3 +101,29 @@ MPU-6050, a 20 Hz (`IMU_PUBLISH_MS`).
 
 Al arrancar calibra el giroscopio ~1 s: si el barco se mueve, repite. Los ejes
 del barco salen de `IMU_FORWARD` / `IMU_UP` en `config.h`.
+
+## `barco/telemetria`
+
+Todo el barco en un mensaje, a periodo fijo (`TELEM_PERIOD_MS`, 10 Hz). Los
+topics de cada sensor siguen publicandose igual.
+
+```json
+{"seq":1234,"ts_ms":123456,
+ "motor":{"a":{"duty":0.0,"timeout":true},"b":{"duty":0.0,"timeout":true}},
+ "sonar":[{"id":1,"estado":"ok","mm":512,"edad_ms":40},
+          {"id":2,"estado":"ok","mm":830,"edad_ms":100}],
+ "bat":{"v":7.84,"pct":72,"nivel":"ok","edad_ms":60},
+ "imu":{"rumbo":92.4,"giro_dps":-0.3,"roll":1.2,"pitch":-0.8,"estado":"ok","edad_ms":4}}
+```
+
+(En el mensaje real va todo en una linea.)
+
+| Clave     | Significado                                                        |
+|-----------|--------------------------------------------------------------------|
+| `seq`     | Numero de mensaje, sube de a 1. Un hueco es un mensaje perdido (tambien los que se descartan con MQTT desconectado); si baja, el ESP32 se reinicio. |
+| `ts_ms`   | Cuando se armo el mensaje (ms desde el arranque del ESP32).        |
+| `edad_ms` | Hace cuanto se midio ese dato. -1: todavia no hay dato (`estado`/`nivel` en `sin_datos`). Una edad que crece indica un sensor que dejo de actualizar. |
+| `sonar`   | Solo los sonares habilitados.                                      |
+
+El resto de los campos significa lo mismo que en el topic de cada sensor.
+`scripts/telemetria.py` graba el topic y resume si llega estable.

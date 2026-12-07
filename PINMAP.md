@@ -16,17 +16,18 @@ Los numeros viven en `esp32/include/pins.h`.
 | HC-SR04 1        | ECHO  | 34       | si       | Solo entrada.                            |
 | HC-SR04 2        | TRIG  | 19       | si       |                                          |
 | HC-SR04 2        | ECHO  | 13       | si       |                                          |
-| HC-SR04 3        | TRIG  | 23       | no       |                                          |
-| HC-SR04 3        | ECHO  | 36 (VP)  | no       | Solo entrada. Sin instalar. Ver abajo.   |
-| Divisor bateria  | -     | 35       | si       |         |
+| HC-SR04 3        | TRIG  | 23       | si       |                                          |
+| HC-SR04 3        | ECHO  | 36 (VP)  | si       | Solo entrada. Ver abajo.                 |
+| Divisor bateria  | -     | 35       | si       | 39k / 10k + 100 nF. ADC1 (convive c/WiFi)|
 | Buzzer           | -     | 16       | no       | Libre en WROOM; en WROVER lo usa PSRAM.  |
 
 Los HC-SR04 se alimentan con 3.3 V de la ESP32 (sin divisor en ECHO). El
 HC-SR04 clasico esta especificado para 5 V: confirmar que el modulo admite
 3.3 V.
 
-Errata del ESP32: GPIO36 puede ver pulsos espurios muy cortos en bajo cuando se
-enciende el SAR ADC o con power save de WiFi (desactivado en este firmware). Al
-leer el HC-SR04 3 por interrupcion, filtrar esos glitches.
+Errata del ESP32: GPIO36 puede ver pulsos espurios de ~80 ns en bajo cuando se
+enciende el SAR ADC (la bateria lo usa) o con power save de WiFi (activado: lo
+exige el Bluetooth del joystick). La interrupcion del ECHO lee el nivel del pin
+en cada flanco, y para entonces el pulso ya paso, asi que no corta la medicion.
 
 Sentido de giro: comando positivo pone INx impar (IN1/IN3) en alto.

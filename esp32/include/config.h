@@ -28,12 +28,15 @@
 // Periodo de publicacion del estado por MQTT.
 #define STATE_PERIOD_MS        100
 
+// Telemetria completa (barco/telemetria): todo el barco en un mensaje.
+#define TELEM_PERIOD_MS        100     // 10 Hz
+
 // ---- Sonares HC-SR04 ----
 
-// 1 = conectado. Habilitar el 3 cuando se instale (TRIG G23, ECHO G36).
+// 1 = conectado.
 #define SONAR_1_ENABLED        1
 #define SONAR_2_ENABLED        1
-#define SONAR_3_ENABLED        0
+#define SONAR_3_ENABLED        1
 
 // Correccion en mm que se SUMA a cada medicion valida: el error que informa
 // scripts/sonar_stats.py con el signo cambiado (si marca 10 mm de mas, -10).

@@ -4,6 +4,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include <stdbool.h>
 #include "sonar_logic.h"
 
 typedef struct {
@@ -16,3 +17,7 @@ typedef struct {
 // Lanza la task. Las mediciones van a `out` (elementos sonar_reading_t); si la
 // cola esta llena se descartan.
 void sonar_task_start(QueueHandle_t out);
+
+// Copia la ultima medicion del sensor `id` (1..3). false si esta deshabilitado
+// o todavia no midio. Se puede llamar desde cualquier task.
+bool sonar_task_last(int id, sonar_reading_t *out);
