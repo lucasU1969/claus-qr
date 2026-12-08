@@ -44,15 +44,20 @@ static void test_ramp_and_clamp(void)
 
     motor_output_t o = run(&ch, MOTOR_MODE_RPM, 150, &now, 100);
     assert(o.rpm_est < 150);                 // todavia en rampa
+    // La referencia es la rampa: 100 ms a RAMP_RPM_PER_S desde 0. Esta debajo
+    // de la rpm minima de la curva, pero el duty ya es el de arranque.
+    assert(NEAR(o.rpm_ref, RAMP_RPM_PER_S * 0.1f) && NEAR(o.rpm_ref, ch.ramped));
+    assert(NEAR(o.duty_pct, 70));
     o = run(&ch, MOTOR_MODE_RPM, 150, &now, 2000);
     assert(NEAR(o.rpm_est, 150) && NEAR(o.duty_pct, 90));
+    assert(NEAR(o.rpm_ref, 150));
 
     o = run(&ch, MOTOR_MODE_RPM, 999, &now, 2000);
     assert(NEAR(ch.target, 200) && NEAR(o.duty_pct, 100));
     o = run(&ch, MOTOR_MODE_RPM, 10, &now, 2000);
     assert(NEAR(ch.target, 50) && NEAR(o.duty_pct, 70));
     o = run(&ch, MOTOR_MODE_RPM, 0, &now, 2000);
-    assert(NEAR(o.duty_pct, 0));
+    assert(NEAR(o.duty_pct, 0) && NEAR(o.rpm_ref, 0));
 }
 
 static void test_timeout(void)
@@ -65,7 +70,7 @@ static void test_timeout(void)
     motor_output_t o = motor_channel_step(&ch, ch.last_cmd_ms + CMD_TIMEOUT_MS - 1, DT);
     assert(o.duty_pct > 0 && !ch.timed_out);
     o = motor_channel_step(&ch, ch.last_cmd_ms + CMD_TIMEOUT_MS, DT);
-    assert(NEAR(o.duty_pct, 0) && ch.timed_out);
+    assert(NEAR(o.duty_pct, 0) && ch.timed_out && NEAR(o.rpm_ref, 0));
 }
 
 static void test_timeout_across_wraparound(void)
@@ -85,6 +90,9 @@ static void check_reversal(motor_channel_t *ch, uint32_t *now)
         motor_channel_command(ch, MOTOR_MODE_RPM, -100, *now);
         *now += DT;
         motor_output_t o = motor_channel_step(ch, *now, DT);
+        // La referencia va siempre en el sentido del duty: 0 en la pausa.
+        assert((o.rpm_ref > 0) == (o.duty_pct > 0));
+        assert((o.rpm_ref < 0) == (o.duty_pct < 0));
         if (o.duty_pct > 0) last_forward = *now;
         if (o.duty_pct < 0) first_backward = *now;
     }
@@ -114,10 +122,11 @@ static void test_duty_mode(void)
     motor_channel_init(&ch, &CURVE);
     motor_output_t o = run(&ch, MOTOR_MODE_DUTY, -40, &now, 2000);
     assert(NEAR(o.duty_pct, -40) && NEAR(o.rpm_est, 0));  // zona muerta
+    assert(NEAR(o.rpm_ref, 0));                           // sin referencia
     o = run(&ch, MOTOR_MODE_DUTY, 500, &now, 4000);
     assert(NEAR(o.duty_pct, MOTOR_MAX_DUTY_PCT));
     o = run(&ch, MOTOR_MODE_RPM, 200, &now, DT);           // cambio sin salto
-    assert(NEAR(o.duty_pct, 100));
+    assert(NEAR(o.duty_pct, 100) && NEAR(o.rpm_ref, 200));
 }
 
 int main(void)

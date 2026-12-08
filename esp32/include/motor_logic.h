@@ -40,6 +40,11 @@ typedef struct {
 typedef struct {
     float duty_pct;   // con signo, a aplicar en el driver
     float rpm_est;    // con signo, estimada con la curva
+    // Referencia para el lazo de velocidad: el setpoint en RPM despues de la
+    // rampa y de la pausa al invertir, con signo. Arrancando, pasa por valores
+    // menores que la rpm minima de la curva (el duty ya es el de arranque).
+    // 0 en modo duty, que no tiene referencia de velocidad.
+    float rpm_ref;
 } motor_output_t;
 
 // Duty para una velocidad (modulo). rpm <= 0 -> 0; fuera de la curva satura.
