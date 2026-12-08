@@ -34,6 +34,7 @@ esp32/src/
   sonar_publisher.c          barco/sonar/state
   bat_logic.c                tension -> nivel y carga (sin hardware)
   bat_monitor.c              ADC de la bateria, barco/bat/state
+  i2c_buses.c                los dos buses I2C, compartidos por los sensores
   mpu6050.c                  driver I2C del MPU-6050 (de la practica 3)
   imu_logic.c                ejes, calibracion, rumbo, roll/pitch (sin hardware)
   imu_monitor.c              IMU a 100 Hz, barco/imu/state

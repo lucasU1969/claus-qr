@@ -10,8 +10,12 @@
 #define PIN_MOTOR_B_IN2   4    // IN4
 
 // Reservados: cableados pero todavia sin firmware.
-#define PIN_I2C_SCL       22   // MPU-6050 (AD0 a GND -> 0x68)
-#define PIN_I2C_SDA       21
+// I2C bus 0: MPU-6050 (AD0 a GND -> 0x68) + AS5600 del motor A (0x36)
+#define PIN_I2C0_SDA      21
+#define PIN_I2C0_SCL      22
+// I2C bus 1: AS5600 del motor B (0x36). Pull-ups externos de 4.7k.
+#define PIN_I2C1_SDA      14
+#define PIN_I2C1_SCL      17
 #define PIN_US1_TRIG      18   // HC-SR04 1
 #define PIN_US1_ECHO      34
 #define PIN_US2_TRIG      19   // HC-SR04 2

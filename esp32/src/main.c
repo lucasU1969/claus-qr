@@ -15,6 +15,7 @@
 #include "esp_log.h"
 
 #include "motor_task.h"
+#include "i2c_buses.h"
 #include "wifi_only.h"
 #include "mqtt_link.h"
 #include "motor_cmd_subscriber.h"
@@ -29,7 +30,10 @@ static const char *TAG = "barco";
 
 void app_main(void)
 {
-    // Primero los motores: quedan apagados antes de levantar la red.
+    // Los buses I2C primero: los usan los encoders (task de control) y la IMU.
+    i2c_buses_init();
+
+    // Despues los motores: quedan apagados antes de levantar la red.
     motor_task_start();
 
     // Sin secrets.ini no hay WiFi ni MQTT, pero el joystick funciona igual.

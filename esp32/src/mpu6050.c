@@ -1,6 +1,6 @@
 #include "mpu6050.h"
+#include "i2c_buses.h"
 #include "config.h"
-#include "pins.h"
 
 #include "driver/i2c_master.h"
 #include "freertos/FreeRTOS.h"
@@ -20,7 +20,6 @@
 
 static const char *TAG = "mpu6050";
 
-static i2c_master_bus_handle_t s_bus;
 static i2c_master_dev_handle_t s_dev;
 
 static esp_err_t write_reg(uint8_t reg, uint8_t val)
@@ -35,40 +34,33 @@ static esp_err_t read_regs(uint8_t reg, uint8_t *out, size_t n)
                                        I2C_TIMEOUT_MS);
 }
 
-static esp_err_t bus_create(void)
+static esp_err_t device_add(void)
 {
-    const i2c_master_bus_config_t bus_cfg = {
-        .i2c_port          = -1,   // el primero libre
-        .sda_io_num        = PIN_I2C_SDA,
-        .scl_io_num        = PIN_I2C_SCL,
-        .clk_source        = I2C_CLK_SRC_DEFAULT,
-        .glitch_ignore_cnt = 7,
-        .flags.enable_internal_pullup = true,
-    };
-    esp_err_t err = i2c_new_master_bus(&bus_cfg, &s_bus);
-    if (err != ESP_OK) return err;
+    i2c_master_bus_handle_t bus = i2c_bus_get(I2C_BUS_0);
+    if (!bus) return ESP_ERR_INVALID_STATE;
 
     const i2c_device_config_t dev_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address  = MPU_ADDR,
         .scl_speed_hz    = IMU_I2C_HZ,
     };
-    return i2c_master_bus_add_device(s_bus, &dev_cfg, &s_dev);
+    return i2c_master_bus_add_device(bus, &dev_cfg, &s_dev);
 }
 
 esp_err_t mpu_init(bool log_errors)
 {
-    if (!s_bus) {
-        esp_err_t err = bus_create();
+    if (!s_dev) {
+        esp_err_t err = device_add();
         if (err != ESP_OK) {
-            if (log_errors) ESP_LOGE(TAG, "no se pudo crear el bus I2C: %s",
+            s_dev = NULL;
+            if (log_errors) ESP_LOGE(TAG, "no se pudo agregar al bus I2C 0: %s",
                      esp_err_to_name(err));
             return err;
         }
     }
 
-    i2c_master_bus_reset(s_bus);
-
+    // Sin i2c_master_bus_reset(): el bus es compartido con el AS5600 del
+    // motor A, y el driver ya lo recupera solo cuando una transaccion falla.
     uint8_t who = 0;
     esp_err_t err = read_regs(REG_WHO_AM_I, &who, 1);
     if (err != ESP_OK) {

@@ -10,8 +10,10 @@ Los numeros viven en `esp32/include/pins.h`.
 | Driver, motor B  | IN3   | 32       | si       |                                          |
 | Driver, motor B  | IN4   | 4        | si       |                                          |
 | Driver, motor B  | ENB   | 33       | si       | PWM 20 kHz (LEDC). Quitar jumper.        |
-| MPU-6050         | SCL   | 22       | si       | AD0 a GND: direccion 0x68.               |
-| MPU-6050         | SDA   | 21       | si       |                                          |
+| I2C bus 0        | SDA   | 21       | si       | MPU-6050 (0x68) + AS5600 motor A (0x36). |
+| I2C bus 0        | SCL   | 22       | si       | MPU-6050: AD0 a GND.                     |
+| I2C bus 1        | SDA   | 14       | si       | AS5600 motor B (0x36). Pull-up 4.7k.     |
+| I2C bus 1        | SCL   | 17       | si       | Pull-up 4.7k.                            |
 | HC-SR04 1        | TRIG  | 18       | si       |                                          |
 | HC-SR04 1        | ECHO  | 34       | si       | Solo entrada.                            |
 | HC-SR04 2        | TRIG  | 19       | si       |                                          |

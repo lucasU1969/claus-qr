@@ -202,7 +202,7 @@ static void imu_task(void *arg)
         }
         run(bias, &att);
 
-        ESP_LOGE(TAG, "el MPU-6050 dejo de responder: reiniciando el bus");
+        ESP_LOGE(TAG, "el MPU-6050 dejo de responder: reintentando");
         set_state(IMU_STATE_FAIL);
     }
 }
