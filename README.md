@@ -8,11 +8,12 @@ MQTT, JSON) y S11 (motor por MQTT, curva duty -> RPM).
 
 ## Alcance: lazo abierto
 
-El conexionado no tiene encoders, asi que las RPM **no se miden**. El setpoint
-en RPM se convierte a duty con una curva calibrada por motor, y la telemetria
-informa `rpm_est` (estimada). Cambios de carga o de bateria modifican la
-velocidad real sin que el firmware lo note. Para cerrar el lazo hace falta un
-sensor de velocidad por motor.
+El setpoint en RPM se convierte a duty con una curva calibrada por motor, y la
+telemetria informa `rpm_est` (estimada). Cada motor tiene un encoder magnetico
+AS5600 en el eje de salida que **mide** la velocidad (`rpm`), pero todavia no
+se usa para controlar: cambios de carga o de bateria modifican la velocidad
+real sin que el control lo corrija. Comparar `rpm` con `rpm_est` muestra
+cuanto se equivoca la curva.
 
 La curva incluida (`esp32/include/motor_calibration.h`) es **provisoria**: sale
 del motor de la practica 11. Hay que calibrar antes de confiar en las RPM.
@@ -35,6 +36,9 @@ esp32/src/
   bat_logic.c                tension -> nivel y carga (sin hardware)
   bat_monitor.c              ADC de la bateria, barco/bat/state
   i2c_buses.c                los dos buses I2C, compartidos por los sensores
+  enc_logic.c                angulo -> odometria y velocidad, traba (sin hardware)
+  as5600.c                   driver I2C del AS5600
+  encoders.c                 los dos encoders: lectura en la task de control
   mpu6050.c                  driver I2C del MPU-6050 (de la practica 3)
   imu_logic.c                ejes, calibracion, rumbo, roll/pitch (sin hardware)
   imu_monitor.c              IMU a 100 Hz, barco/imu/state
@@ -158,6 +162,29 @@ Listo para sensores 1 y 2. Parámetros en [text](esp32/include/config.h).
 3. Girar el barco 90 grados a estribor: el rumbo sube ~90. A babor, baja.
 4. Inclinar a estribor: `roll` positivo. Levantar la proa: `pitch` positivo.
 
+## Prueba de encoders
+
+Cableado en `PINMAP.md` (alimentar a 3.3 V, DIR a GND, pull-ups de 4.7k en el
+bus 1). Para probar uno solo, poner el otro en 0 en `ENC_x_ENABLED`.
+
+1. Sin encoders conectados: `encoder: A: sin respuesta en el bus 0` una sola
+   vez, y el resto del barco anda igual.
+2. Conectados: `A: listo (iman ok, AGC ...)`. Si dice `debil` o `fuerte`,
+   acercar o alejar el iman (centrado sobre el chip, a 0.5-3 mm). `sin_iman`:
+   no lo detecta.
+3. Cada `ENC_DIAG_LOG_MS` aparece `A: ang ... rpm ... pos ...`. Girar el eje a
+   mano: el angulo recorre 0..4095 sin saltos (~1024 por cuarto de vuelta) y
+   `pos` suma 4096 por vuelta.
+4. `scripts/motores.sh duty 85 0`: se mueve solo el encoder A, y `rpm` sale
+   **positiva**. Si sale negativa, cambiar `ENC_A_SIGN`. Lo mismo con B.
+5. Con los motores girando, `err` no deberia crecer. Si crece, hay ruido en
+   el bus: cables mas cortos y lejos de los del motor, pull-ups mas fuertes.
+6. La IMU sigue andando (comparte el bus 0 con el encoder A).
+7. Comparar con `mosquitto_sub -t barco/motor/state`: en modo `rpm`, la
+   diferencia entre `rpm` (medida) y `rpm_est` (curva) es el error de la
+   curva. Con el encoder se puede recalibrar `motor_calibration.h` sin
+   tacometro: subir el duty de a pasos y anotar la `rpm` medida.
+
 ## Telemetria
 
 Todo el barco llega junto en `barco/telemetria` a 10 Hz (formato en
@@ -182,5 +209,6 @@ antes, o pasar `IDF=/ruta/al/esp-idf`).
 
 ## Pendiente
 
-Tercer HC-SR04, compensar el duty con la tension de la bateria,
-buzzer y navegacion.
+Cerrar el lazo de velocidad con los encoders (PI con la curva como
+feedforward), tercer HC-SR04, compensar el duty con la tension de la
+bateria, buzzer y navegacion.

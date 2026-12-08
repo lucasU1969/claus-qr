@@ -37,8 +37,10 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 ## `barco/motor/state`
 
 ```json
-{"a":{"mode":"rpm","target":90.0,"duty_pct":86.0,"rpm_est":90.0,"timeout":false},
- "b":{"mode":"rpm","target":-70.0,"duty_pct":-81.0,"rpm_est":-70.0,"timeout":false},
+{"a":{"mode":"rpm","target":90.0,"duty_pct":86.0,"rpm_est":90.0,"rpm":87.4,
+      "pos":40960,"enc":"ok","iman":"ok","trabado":false,"timeout":false},
+ "b":{"mode":"rpm","target":-70.0,"duty_pct":-81.0,"rpm_est":-70.0,"rpm":null,
+      "pos":0,"enc":"sin_respuesta","iman":"ausente","trabado":false,"timeout":false},
  "ts_ms":14532}
 ```
 
@@ -47,6 +49,11 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 | `target`   | Setpoint ya saturado (RPM o % segun `mode`).                |
 | `duty_pct` | Duty aplicado, con signo (antes de `MOTOR_x_SIGN`).         |
 | `rpm_est`  | RPM **estimadas** con la curva. No es una medicion.         |
+| `rpm`      | RPM **medidas** por el encoder, con signo. `null` si el encoder no da un dato valido. |
+| `pos`      | Odometria del eje de salida, en cuentas (4096 por vuelta), desde el arranque. |
+| `enc`      | `ok`, `iniciando`, `sin_respuesta` (no contesta por I2C), `sin_iman` o `deshabilitado`. |
+| `iman`     | `ok`, `debil` / `fuerte` (mide, pero ajustar la distancia) o `ausente`. |
+| `trabado`  | `true` si hay duty alto y el eje no gira (`ENC_STALL_*` en `config.h`). |
 | `timeout`  | `true` si el motor se detuvo por falta de comandos.         |
 
 ## `barco/sonar/state`
@@ -109,7 +116,8 @@ topics de cada sensor siguen publicandose igual.
 
 ```json
 {"seq":1234,"ts_ms":123456,
- "motor":{"a":{"duty":0.0,"timeout":true},"b":{"duty":0.0,"timeout":true}},
+ "motor":{"a":{"duty":85.0,"rpm":112.3,"enc":"ok","trabado":false,"timeout":false},
+          "b":{"duty":0.0,"rpm":null,"enc":"sin_respuesta","trabado":false,"timeout":true}},
  "sonar":[{"id":1,"estado":"ok","mm":512,"edad_ms":40},
           {"id":2,"estado":"ok","mm":830,"edad_ms":100}],
  "bat":{"v":7.84,"pct":72,"nivel":"ok","edad_ms":60},

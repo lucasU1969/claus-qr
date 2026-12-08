@@ -15,12 +15,20 @@
 static int motor_json(char *dst, size_t size, const char *name,
                       const motor_status_t *m)
 {
+    // rpm medida: null si el encoder no da un dato valido.
+    char rpm[16];
+    if (m->enc.valid) snprintf(rpm, sizeof rpm, "%.1f", m->enc.rpm);
+    else              snprintf(rpm, sizeof rpm, "null");
+
     return snprintf(dst, size,
         "\"%s\":{\"mode\":\"%s\",\"target\":%.1f,\"duty_pct\":%.1f,"
-        "\"rpm_est\":%.1f,\"timeout\":%s}",
+        "\"rpm_est\":%.1f,\"rpm\":%s,\"pos\":%ld,\"enc\":\"%s\","
+        "\"iman\":\"%s\",\"trabado\":%s,\"timeout\":%s}",
         name,
         m->mode == MOTOR_MODE_DUTY ? "duty" : "rpm",
-        m->target, m->duty_pct, m->rpm_est,
+        m->target, m->duty_pct, m->rpm_est, rpm, (long)m->enc.position,
+        encoder_state_name(m->enc.state), enc_magnet_name(m->enc.magnet),
+        m->stalled ? "true" : "false",
         m->timed_out ? "true" : "false");
 }
 
@@ -34,7 +42,7 @@ static void publish_task(void *arg)
         motor_status_t st[MOTOR_COUNT];
         motor_task_get_status(st);
 
-        char a[128], b[128], msg[300];
+        char a[256], b[256], msg[540];
         motor_json(a, sizeof a, "a", &st[0]);
         motor_json(b, sizeof b, "b", &st[1]);
         int n = snprintf(msg, sizeof msg, "{%s,%s,\"ts_ms\":%lu}", a, b,

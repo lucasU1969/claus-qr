@@ -4,16 +4,20 @@
 
 #include <stdbool.h>
 #include "cmd_parser.h"
+#include "encoders.h"
 
 typedef struct {
     motor_mode_t mode;
     float        target;
     float        duty_pct;
-    float        rpm_est;
+    float        rpm_est;     // estimada con la curva
     bool         timed_out;
+    encoder_status_t enc;     // rpm medida (enc.rpm, valida si enc.valid)
+    bool         stalled;     // duty alto y el eje quieto (enc_stall_update)
 } motor_status_t;
 
-// Inicializa driver y canales (motores apagados) y lanza la task.
+// Inicializa driver, canales (motores apagados) y encoders, y lanza la task.
+// i2c_buses_init() tiene que haber corrido antes.
 void motor_task_start(void);
 
 void motor_task_apply(const motor_cmd_t *cmd);

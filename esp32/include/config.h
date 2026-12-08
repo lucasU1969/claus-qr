@@ -31,6 +31,47 @@
 // Telemetria completa (barco/telemetria): todo el barco en un mensaje.
 #define TELEM_PERIOD_MS        100     // 10 Hz
 
+// ---- Encoders AS5600 (uno por motor, en el eje de salida) ----
+// Motor A en el bus I2C 0 (con la IMU), motor B en el bus 1. Por ahora solo
+// miden: el control sigue en lazo abierto.
+
+// 1 = conectado. Con 0 no se lo lee y la telemetria lo marca deshabilitado.
+#define ENC_A_ENABLED          1
+#define ENC_B_ENABLED          1
+
+// +1 / -1: invertir si con comando positivo la rpm medida sale negativa.
+#define ENC_A_SIGN             (+1)
+#define ENC_B_SIGN             (+1)
+
+// Los dos a 100 kHz: el bus 0 no da mas (pull-ups del GY-521) y asi los dos
+// encoders se comportan igual. Una lectura tarda ~0.5 ms.
+#define ENC_I2C_HZ             100000
+// Corto, para que un bus trabado no frene la task de control (10 ms).
+#define ENC_I2C_TIMEOUT_MS     3
+
+// Velocidad: diferencia de posicion contra la de hace N lecturas (a 100 Hz,
+// 2 = 20 ms; una cuenta en 20 ms son ~0.7 RPM) y pasabajos de primer orden.
+#define ENC_WINDOW_SAMPLES     2
+#define ENC_FILTER_TAU_MS      20.0f
+
+// Lecturas fallidas seguidas para dar el encoder por caido.
+#define ENC_FAIL_LIMIT         5
+// Caido, se lo vuelve a probar cada tanto (no en cada ciclo de control).
+#define ENC_RETRY_MS           1000
+// Cada cuanto se lee el estado del iman (registros STATUS y AGC).
+#define ENC_STATUS_PERIOD_MS   500
+
+// Motor trabado: duty >= ENC_STALL_DUTY_PCT y menos de ENC_STALL_RPM durante
+// ENC_STALL_MS. El duty tiene que estar por encima de la zona muerta (el
+// primer punto de motor_calibration.h): si no, quieto es lo normal.
+#define ENC_STALL_DUTY_PCT     85.0f
+#define ENC_STALL_RPM          5.0f
+#define ENC_STALL_MS           500
+
+// Log por el monitor serie del angulo y la velocidad de cada encoder, para
+// la prueba en banco. 0 = apagado.
+#define ENC_DIAG_LOG_MS        500
+
 // ---- Sonares HC-SR04 ----
 
 // 1 = conectado.

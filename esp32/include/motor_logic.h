@@ -2,7 +2,8 @@
 // invertir y timeout de comando. Sin dependencias de ESP-IDF: se testea en la
 // PC (ver tests/).
 //
-// No hay encoder: "rpm" es siempre una estimacion segun la curva calibrada.
+// "rpm" es siempre una estimacion segun la curva calibrada. La velocidad
+// medida por los encoders esta en encoders.h y todavia no se usa aca.
 #pragma once
 
 #include <stdbool.h>

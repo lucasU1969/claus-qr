@@ -9,8 +9,9 @@
 //   laptop <--MQTT barco/telemetria---  ESP32 (todo junto, 10 Hz)
 //   joystick PS4 --Bluetooth-->         ESP32 (mismos comandos, en duty)
 //
-// Sin encoders: el setpoint en RPM se convierte a duty con la curva calibrada
-// de cada motor (motor_calibration.h). Es control en lazo abierto.
+// El setpoint en RPM se convierte a duty con la curva calibrada de cada motor
+// (motor_calibration.h): control en lazo abierto. Los encoders AS5600 miden
+// la velocidad real y se informa al lado de la estimada, sin usarla todavia.
 
 #include "esp_log.h"
 

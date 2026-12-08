@@ -24,7 +24,10 @@ STALE_MS = {"sonar": 500, "bat": 3000, "imu": 200}
 
 CSV_FIELDS = [
     "t_laptop_s", "seq", "ts_ms",
-    "motor_a_duty", "motor_a_timeout", "motor_b_duty", "motor_b_timeout",
+    "motor_a_duty", "motor_a_rpm", "motor_a_enc", "motor_a_trabado",
+    "motor_a_timeout",
+    "motor_b_duty", "motor_b_rpm", "motor_b_enc", "motor_b_trabado",
+    "motor_b_timeout",
     "sonar1_estado", "sonar1_mm", "sonar1_edad_ms",
     "sonar2_estado", "sonar2_mm", "sonar2_edad_ms",
     "sonar3_estado", "sonar3_mm", "sonar3_edad_ms",
@@ -70,6 +73,9 @@ def flatten(t, m):
            "ts_ms": m.get("ts_ms")}
     for name, mot in m.get("motor", {}).items():
         row[f"motor_{name}_duty"] = mot.get("duty")
+        row[f"motor_{name}_rpm"] = mot.get("rpm")
+        row[f"motor_{name}_enc"] = mot.get("enc")
+        row[f"motor_{name}_trabado"] = mot.get("trabado")
         row[f"motor_{name}_timeout"] = mot.get("timeout")
     for s in m.get("sonar", []):
         i = s.get("id")

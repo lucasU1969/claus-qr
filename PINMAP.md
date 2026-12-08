@@ -23,6 +23,16 @@ Los numeros viven en `esp32/include/pins.h`.
 | Divisor bateria  | -     | 35       | si       | 39k / 10k + 100 nF. ADC1 (convive c/WiFi)|
 | Buzzer           | -     | 16       | no       | Libre en WROOM; en WROVER lo usa PSRAM.  |
 
+Los dos AS5600 (encoder magnetico, uno por motor, en el eje de salida) tienen
+la direccion fija 0x36: por eso van en buses distintos. El bus 0 usa los
+pull-ups del GY-521; el bus 1 necesita 4.7k a 3.3 V en SDA y SCL (los internos
+del ESP32 son muy debiles). En cada AS5600, DIR a GND (si queda al aire, el
+sentido de giro cambia solo). Alimentar a 3.3 V: con 5 V, los pull-ups del
+modulo ponen SDA/SCL a 5 V, y el ESP32 no lo tolera. Para 3.3 V el chip
+necesita VDD5V y VDD3V3 unidos (algunos modulos lo traen hecho, otros tienen
+un puente para soldar). El iman (diametral) va centrado sobre el chip, a
+0.5-3 mm.
+
 Los HC-SR04 se alimentan con 3.3 V de la ESP32 (sin divisor en ECHO). El
 HC-SR04 clasico esta especificado para 5 V: confirmar que el modulo admite
 3.3 V.
