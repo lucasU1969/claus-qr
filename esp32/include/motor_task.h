@@ -16,6 +16,9 @@ typedef struct {
     float        pi_i;        // integrador del PI (% de duty): lo que le falta
                               // (> 0) o sobra (< 0) a la curva. 0 sin lazo
     float        rpm_ref;     // referencia despues de la rampa (0 en modo duty)
+    float        rpm_model;   // salida del modelo de referencia, con signo: lo
+                              // que deberia girar el motor; el PI corrige
+                              // rpm_model - rpm medida. 0 sin lazo
     float        rpm_est;     // estimada con la curva
     speed_loop_state_t loop;  // estado del lazo de este motor
     bool         timed_out;

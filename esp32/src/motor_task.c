@@ -148,6 +148,7 @@ void motor_task_get_status(motor_status_t out[MOTOR_COUNT])
             .duty_ff   = s_outputs[i].duty_pct,
             .pi_i      = s_pi[i].i,
             .rpm_ref   = s_outputs[i].rpm_ref,
+            .rpm_model = (float)s_pi[i].dir * s_pi[i].rm,
             .rpm_est   = s_outputs[i].rpm_est,
             .loop      = s_loop[i],
             .timed_out = s_channels[i].timed_out,
