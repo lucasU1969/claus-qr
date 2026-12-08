@@ -2,7 +2,9 @@
 // de sonares.
 //
 //   laptop --MQTT barco/motor/cmd-->    ESP32 --PWM + IN1..IN4--> puente H
+//   laptop --MQTT barco/motor/tune-->   ESP32 (ganancias del PI, registro)
 //   laptop <--MQTT barco/motor/state--  ESP32
+//   laptop <--MQTT barco/motor/log----  ESP32 (lazo a 100 Hz, a pedido)
 //   laptop <--MQTT barco/sonar/state--  ESP32
 //   laptop <--MQTT barco/bat/state----  ESP32 (divisor en GPIO35)
 //   laptop <--MQTT barco/imu/state----  ESP32 (MPU-6050 por I2C)
@@ -22,6 +24,7 @@
 #include "mqtt_link.h"
 #include "motor_cmd_subscriber.h"
 #include "motor_state_publisher.h"
+#include "motor_log_publisher.h"
 #include "sonar_publisher.h"
 #include "bat_monitor.h"
 #include "imu_monitor.h"
@@ -43,6 +46,7 @@ void app_main(void)
         motor_cmd_subscriber_init();
         mqtt_link_start();
         motor_state_publisher_start();
+        motor_log_publisher_start();
         ESP_LOGI(TAG, "esperando comandos en %s", TOPIC_MOTOR_CMD);
     } else {
         ESP_LOGW(TAG, "sin WiFi/MQTT: solo joystick");

@@ -10,7 +10,9 @@
 #endif
 
 #define TOPIC_MOTOR_CMD    TOPIC_PREFIX "/motor/cmd"
+#define TOPIC_MOTOR_TUNE   TOPIC_PREFIX "/motor/tune"
 #define TOPIC_MOTOR_STATE  TOPIC_PREFIX "/motor/state"
+#define TOPIC_MOTOR_LOG    TOPIC_PREFIX "/motor/log"
 #define TOPIC_SONAR_STATE  TOPIC_PREFIX "/sonar/state"
 #define TOPIC_BAT_STATE    TOPIC_PREFIX "/bat/state"
 #define TOPIC_IMU_STATE    TOPIC_PREFIX "/imu/state"

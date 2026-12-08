@@ -43,3 +43,52 @@ bool cmd_parse(const char *data, size_t len, motor_cmd_t *out)
     cJSON_Delete(root);
     return ok && any;
 }
+
+// Numero finito en [0, max].
+static bool get_num(const cJSON *v, float max, float *out)
+{
+    if (!cJSON_IsNumber(v) || !isfinite(v->valuedouble)) return false;
+    if (v->valuedouble < 0.0 || v->valuedouble > max) return false;
+    *out = (float)v->valuedouble;
+    return true;
+}
+
+static bool get_bool(const cJSON *v, bool *out)
+{
+    if (!cJSON_IsBool(v)) return false;
+    *out = cJSON_IsTrue(v);
+    return true;
+}
+
+bool tune_parse(const char *data, size_t len, motor_tune_t *out)
+{
+    memset(out, 0, sizeof *out);
+
+    cJSON *root = cJSON_ParseWithLength(data, len);
+    if (!root) return false;
+
+    bool ok  = cJSON_IsObject(root);
+    bool any = false;
+    for (const cJSON *it = ok ? root->child : NULL; ok && it; it = it->next) {
+        const char *k = it->string;
+        if      (!strcmp(k, "kp"))
+            ok = !out->set_kp && get_num(it, TUNE_KP_MAX, &out->kp) && (out->set_kp = true);
+        else if (!strcmp(k, "ki"))
+            ok = !out->set_ki && get_num(it, TUNE_KI_MAX, &out->ki) && (out->set_ki = true);
+        else if (!strcmp(k, "i_max"))
+            ok = !out->set_i_max && get_num(it, TUNE_I_MAX_MAX, &out->i_max) && (out->set_i_max = true);
+        else if (!strcmp(k, "tau_ref_ms"))
+            ok = !out->set_tau_ref && get_num(it, TUNE_TAU_REF_MAX_MS, &out->tau_ref_ms) && (out->set_tau_ref = true);
+        else if (!strcmp(k, "lazo"))
+            ok = !out->set_lazo && get_bool(it, &out->lazo) && (out->set_lazo = true);
+        else if (!strcmp(k, "log"))
+            ok = !out->set_log && get_bool(it, &out->log) && (out->set_log = true);
+        else
+            ok = false;
+        any = true;
+    }
+
+    cJSON_Delete(root);
+    if (!(ok && any)) memset(out, 0, sizeof *out);
+    return ok && any;
+}

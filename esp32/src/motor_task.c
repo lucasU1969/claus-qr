@@ -21,7 +21,9 @@ static const motor_curve_t CURVES[MOTOR_COUNT] = {
     { CURVE_B_POINTS, CURVE_LEN(CURVE_B_POINTS) },
 };
 
-static const speed_pi_params_t PI_PARAMS = {
+// Ganancias vigentes: arrancan con las de config.h y se cambian por
+// motor_task_tune.
+static speed_pi_params_t s_params = {
     .kp        = SPEED_KP,
     .ki        = SPEED_KI,
     .i_max     = SPEED_I_MAX_PCT,
@@ -40,11 +42,40 @@ static enc_stall_t        s_stall[MOTOR_COUNT];
 static speed_loop_gate_t  s_gate;                   // uno para los dos motores
 static bool               s_loop_requested = MOTOR_CLOSED_LOOP;
 
+// Registro a 100 Hz (buffer circular).
+static bool               s_log_on;
+static motor_log_sample_t s_log[MOTOR_LOG_LEN];
+static uint32_t           s_log_seq;     // seq de la proxima muestra
+static int                s_log_head;    // donde va la proxima
+static int                s_log_count;   // sin leer
+
 _Static_assert(ENCODER_COUNT == MOTOR_COUNT, "un encoder por motor");
 
 static uint32_t now_ms(void)
 {
     return (uint32_t)(esp_timer_get_time() / 1000);
+}
+
+// Con s_lock tomado.
+static void log_push(uint32_t now, const encoder_status_t enc[])
+{
+    motor_log_sample_t *s = &s_log[s_log_head];
+    s->seq  = s_log_seq++;
+    s->t_ms = now;
+    for (int i = 0; i < MOTOR_COUNT; i++) {
+        s->m[i] = (motor_log_motor_t){
+            .target  = s_channels[i].target,
+            .rpm_ref = s_outputs[i].rpm_ref,
+            .rm      = (float)s_pi[i].dir * s_pi[i].rm,
+            .rpm     = enc[i].valid ? enc[i].rpm : NAN,
+            .duty    = s_duty[i],
+            .ff      = s_outputs[i].duty_pct,
+            .i       = s_pi[i].i,
+            .loop    = (uint8_t)s_loop[i],
+        };
+    }
+    s_log_head = (s_log_head + 1) % MOTOR_LOG_LEN;
+    if (s_log_count < MOTOR_LOG_LEN) s_log_count++;   // si no, piso la mas vieja
 }
 
 static void control_task(void *arg)
@@ -75,7 +106,7 @@ static void control_task(void *arg)
         for (int i = 0; i < MOTOR_COUNT; i++) {
             s_outputs[i] = motor_channel_step(&s_channels[i], now,
                                               CONTROL_PERIOD_MS);
-            s_duty[i] = speed_ctrl_duty(&s_pi[i], &PI_PARAMS, &CURVES[i], gate,
+            s_duty[i] = speed_ctrl_duty(&s_pi[i], &s_params, &CURVES[i], gate,
                                         s_channels[i].mode, &s_outputs[i],
                                         enc[i].rpm, CONTROL_PERIOD_MS / 1000.0f,
                                         &s_loop[i]);
@@ -84,6 +115,7 @@ static void control_task(void *arg)
             enc_stall_update(&s_stall[i], fabsf(s_duty[i]), fabsf(enc[i].rpm),
                              enc[i].valid, now);
         }
+        if (s_log_on) log_push(now, enc);
         xSemaphoreGive(s_lock);
     }
 }
@@ -172,4 +204,44 @@ bool motor_task_closed_loop_requested(void)
     bool on = s_loop_requested;
     xSemaphoreGive(s_lock);
     return on;
+}
+
+void motor_task_tune(const motor_tune_t *t)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (t->set_kp)      s_params.kp = t->kp;
+    if (t->set_ki)      s_params.ki = t->ki;
+    if (t->set_i_max)   s_params.i_max = t->i_max;
+    if (t->set_tau_ref) s_params.tau_ref_s = t->tau_ref_ms / 1000.0f;
+    if (t->set_lazo)    s_loop_requested = t->lazo;
+    if (t->set_log && t->log != s_log_on) {
+        // Al activarlo, empieza limpio: nada de muestras de la vez anterior.
+        s_log_on = t->log;
+        s_log_count = 0;
+    }
+    xSemaphoreGive(s_lock);
+}
+
+void motor_task_get_tuning(motor_tuning_t *out)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    *out = (motor_tuning_t){
+        .pi          = s_params,
+        .lazo_pedido = s_loop_requested,
+        .log         = s_log_on,
+    };
+    xSemaphoreGive(s_lock);
+}
+
+int motor_task_log_read(motor_log_sample_t *dst, int max)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    int n = s_log_count < max ? s_log_count : max;
+    int tail = (s_log_head - s_log_count + MOTOR_LOG_LEN) % MOTOR_LOG_LEN;
+    for (int k = 0; k < n; k++) {
+        dst[k] = s_log[(tail + k) % MOTOR_LOG_LEN];
+    }
+    s_log_count -= n;
+    xSemaphoreGive(s_lock);
+    return n;
 }

@@ -1,0 +1,11 @@
+# Entorno para los scripts de ensayo (scripts/ensayo.py):
+#   conda env create -f scripts/environment.yml
+#   conda activate claus-qr
+name: claus-qr
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy
+  - matplotlib
+  - paho-mqtt>=2

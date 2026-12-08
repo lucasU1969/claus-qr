@@ -5,7 +5,9 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 | Topic               | Direccion       | QoS | Contenido                  |
 |---------------------|-----------------|-----|----------------------------|
 | `barco/motor/cmd`   | laptop -> ESP32 | 0   | Setpoints o parada.        |
+| `barco/motor/tune`  | laptop -> ESP32 | 0   | Ganancias del PI, lazo, registro. |
 | `barco/motor/state` | ESP32 -> laptop | 0   | Estado de ambos, a 10 Hz.  |
+| `barco/motor/log`   | ESP32 -> laptop | 0   | Lazo de velocidad a 100 Hz, a pedido. |
 | `barco/sonar/state` | ESP32 -> laptop | 0   | Un mensaje por medicion.   |
 | `barco/bat/state`   | ESP32 -> laptop | 0   | Bateria, a 1 Hz.           |
 | `barco/imu/state`   | ESP32 -> laptop | 0   | Rumbo e inclinacion, 20 Hz.|
@@ -43,6 +45,8 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
  "b":{"mode":"rpm","target":-70.0,"duty_pct":-81.0,"duty_ff":-81.0,"i":0.00,
       "lazo":"abierto_falla","rpm_est":-70.0,"rpm":null,"pos":0,
       "enc":"sin_respuesta","iman":"ausente","trabado":false,"timeout":false},
+ "pi":{"kp":0.2500,"ki":1.7000,"i_max":25.0,"tau_ref_ms":150,
+       "lazo_pedido":true,"log":false},
  "ts_ms":14532}
 ```
 
@@ -60,6 +64,62 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 | `iman`     | `ok`, `debil` / `fuerte` (mide, pero ajustar la distancia) o `ausente`. |
 | `trabado`  | `true` si hay duty alto y el eje no gira (`ENC_STALL_*` en `config.h`). |
 | `timeout`  | `true` si el motor se detuvo por falta de comandos.         |
+| `pi`       | Las ganancias vigentes (las de `config.h`, o las de `barco/motor/tune`), si se pidio el lazo cerrado y si el registro a 100 Hz esta activado. |
+
+## `barco/motor/tune`
+
+Ajusta el lazo de velocidad en marcha, para sintonizar sin reflashear. Todas
+las claves son opcionales (al menos una); las ganancias valen para los dos
+motores. **No se guarda**: al reiniciar valen las de `config.h`. Un mensaje con
+una clave desconocida, repetida o fuera de rango se descarta entero (y queda
+un aviso en el monitor serie). Los mensajes retenidos se ignoran.
+
+```json
+{"kp":0.3,"ki":2.0,"i_max":25,"tau_ref_ms":150,"lazo":true,"log":true}
+```
+
+| Clave        | Tipo     | Rango      | Efecto                                       |
+|--------------|----------|------------|----------------------------------------------|
+| `kp`         | numero   | 0..10      | `SPEED_KP`: % de duty por RPM de error.      |
+| `ki`         | numero   | 0..100     | `SPEED_KI`: % de duty por RPM y por segundo. |
+| `i_max`      | numero   | 0..100     | `SPEED_I_MAX_PCT`.                           |
+| `tau_ref_ms` | numero   | 0..5000    | `SPEED_REF_TAU_MS` (0 = sin modelo).         |
+| `lazo`       | booleano |            | Pedir el lazo cerrado (`MOTOR_CLOSED_LOOP`). |
+| `log`        | booleano |            | Activar el registro en `barco/motor/log`.    |
+
+Cambiar las ganancias con el motor andando no produce saltos. Ejemplo:
+
+```bash
+mosquitto_pub -h localhost -t barco/motor/tune -m '{"kp":0.3,"ki":2}'
+```
+
+## `barco/motor/log`
+
+Con el registro activado (`{"log":true}` en `barco/motor/tune`), una muestra
+por ciclo de control (100 Hz), en lotes de ~5 cada 50 ms:
+
+```json
+{"seq":1234,"s":[[51230, 90.0,90.0,88.4,87.9,90.1,86.0,3.12,1, 0.0,0.0,0.0,null,0.0,0.0,0.00,1],
+                 [51240, ...]]}
+```
+
+`seq` es el numero de la primera muestra del lote; las demas son
+consecutivas, asi que un salto entre lotes son muestras perdidas. Cada muestra
+es `[t_ms, <motor a>, <motor b>]`, con `t_ms` el tiempo del ESP32, y cada motor:
+
+| Pos | Campo     | Significado                                                 |
+|-----|-----------|-------------------------------------------------------------|
+| 1   | `target`  | Lo pedido (RPM o % segun el modo).                          |
+| 2   | `rpm_ref` | Referencia despues de la rampa (0 en modo `duty`).          |
+| 3   | `rm`      | Modelo de referencia, con signo (0 sin lazo cerrado).       |
+| 4   | `rpm`     | Medida; `null` si el encoder no da un dato valido.          |
+| 5   | `duty`    | Aplicado.                                                   |
+| 6   | `ff`      | De lazo abierto (la curva, o el comandado en modo `duty`).  |
+| 7   | `i`       | Integrador del PI.                                          |
+| 8   | `lazo`    | 0 abierto, 1 cerrado, 2 abierto_falla.                      |
+
+El ESP32 guarda hasta 128 muestras (1.28 s) si el WiFi se demora; si se llena,
+pisa las mas viejas. Lo lee y graba `scripts/ensayo.py`.
 
 ## `barco/sonar/state`
 

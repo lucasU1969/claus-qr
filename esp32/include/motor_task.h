@@ -3,6 +3,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 #include "motor_cmd.h"
 #include "encoders.h"
 #include "speed_ctrl.h"
@@ -40,3 +41,45 @@ void motor_task_get_status(motor_status_t out[MOTOR_COUNT]);
 // (motor_status_t.loop dice como quedo).
 void motor_task_set_closed_loop(bool on);
 bool motor_task_closed_loop_requested(void);
+
+// ---- Ajuste en marcha (barco/motor/tune) ----
+
+// Aplica los campos presentes. Las ganancias valen para los dos motores y no
+// se guardan: al reiniciar vuelven las de config.h. Cambiarlas con el motor
+// andando no produce saltos (el integrador esta en % de duty).
+void motor_task_tune(const motor_tune_t *t);
+
+typedef struct {
+    speed_pi_params_t pi;      // las ganancias vigentes
+    bool lazo_pedido;
+    bool log;                  // registro a 100 Hz activado
+} motor_tuning_t;
+void motor_task_get_tuning(motor_tuning_t *out);
+
+// ---- Registro a 100 Hz, para identificar y sintonizar ----
+//
+// Con el registro activado, cada ciclo de control guarda una muestra en un
+// buffer circular de MOTOR_LOG_LEN. Si nadie las lee a tiempo se pisan las
+// mas viejas: el salto en seq lo delata.
+#define MOTOR_LOG_LEN 128
+
+typedef struct {
+    float target;    // lo pedido (RPM o % segun el modo)
+    float rpm_ref;   // referencia despues de la rampa (0 en modo duty)
+    float rm;        // modelo de referencia, con signo (0 sin lazo)
+    float rpm;       // medida; NAN si el encoder no da un dato valido
+    float duty;      // aplicado
+    float ff;        // de lazo abierto (la curva, o el comandado en modo duty)
+    float i;         // integrador
+    uint8_t loop;    // speed_loop_state_t
+} motor_log_motor_t;
+
+typedef struct {
+    uint32_t seq;    // consecutivo: un salto = muestras perdidas
+    uint32_t t_ms;
+    motor_log_motor_t m[MOTOR_COUNT];
+} motor_log_sample_t;
+
+// Copia hasta max muestras sin leer, de la mas vieja a la mas nueva, y las
+// saca del buffer. Devuelve cuantas copio.
+int motor_task_log_read(motor_log_sample_t *dst, int max);

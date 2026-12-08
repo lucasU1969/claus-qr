@@ -44,16 +44,23 @@ static void publish_task(void *arg)
 
         motor_status_t st[MOTOR_COUNT];
         motor_task_get_status(st);
+        motor_tuning_t tu;
+        motor_task_get_tuning(&tu);
 
-        char a[320], b[320], msg[700];
+        char a[320], b[320], msg[900];
         int na = motor_json(a, sizeof a, "a", &st[0]);
         int nb = motor_json(b, sizeof b, "b", &st[1]);
         // Un motor que no entra dejaria el JSON cortado: mejor no mandarlo.
         if (na <= 0 || na >= (int)sizeof a || nb <= 0 || nb >= (int)sizeof b) {
             continue;
         }
-        int n = snprintf(msg, sizeof msg, "{%s,%s,\"ts_ms\":%lu}", a, b,
-                         (unsigned long)pdTICKS_TO_MS(xTaskGetTickCount()));
+        int n = snprintf(msg, sizeof msg,
+            "{%s,%s,\"pi\":{\"kp\":%.4f,\"ki\":%.4f,\"i_max\":%.1f,"
+            "\"tau_ref_ms\":%.0f,\"lazo_pedido\":%s,\"log\":%s},"
+            "\"ts_ms\":%lu}",
+            a, b, tu.pi.kp, tu.pi.ki, tu.pi.i_max, tu.pi.tau_ref_s * 1000.0f,
+            tu.lazo_pedido ? "true" : "false", tu.log ? "true" : "false",
+            (unsigned long)pdTICKS_TO_MS(xTaskGetTickCount()));
         if (n <= 0 || n >= (int)sizeof msg) continue;
 
         mqtt_link_publish(TOPIC_MOTOR_STATE, msg, n);

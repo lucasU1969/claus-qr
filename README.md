@@ -34,6 +34,7 @@ esp32/src/
   wifi_only.c, mqtt_link.c   conectividad
   motor_cmd_subscriber.c     barco/motor/cmd
   motor_state_publisher.c    barco/motor/state a 10 Hz
+  motor_log_publisher.c      barco/motor/log: el lazo a 100 Hz, a pedido
   sonar_logic.c              eco -> distancia (sin hardware)
   sonar_task.c               HC-SR04 por interrupciones
   sonar_publisher.c          barco/sonar/state
@@ -54,6 +55,8 @@ scripts/instalar_bluepad32.sh  baja Bluepad32 a esp32/components/
 scripts/motores.sh           envia un setpoint desde la laptop
 scripts/sonar_stats.py       resumen de las mediciones de los sonares
 scripts/telemetria.py        graba barco/telemetria y mide si llega estable
+scripts/ensayo.py            ensayos de los motores: signo, curva, escalon, lazo
+scripts/environment.yml      entorno de conda para ensayo.py
 tests/                       tests en la PC
 ```
 
@@ -202,7 +205,8 @@ velocidad".
 **Antes de activarlo**, pasar la "Prueba de encoders", sobre todo el signo:
 con `ENC_x_SIGN` al reves el PI empuja para el lado equivocado y satura.
 
-Activarlo: `MOTOR_CLOSED_LOOP 1` en `config.h` (o, desde el firmware,
+Activarlo: `MOTOR_CLOSED_LOOP 1` en `config.h`, o en marcha con
+`{"lazo":true}` en `barco/motor/tune` (no se guarda; desde el firmware,
 `motor_task_set_closed_loop(true)`). Solo actua en modo `rpm`: el joystick y
 `motores.sh duty` siguen en lazo abierto. El lazo se cierra para los dos
 motores o para ninguno: si un encoder falla o el motor queda trabado, los dos
@@ -218,24 +222,51 @@ Primera prueba (barco sujeto o sin helices, despues en el agua):
 3. Desconectar un encoder: los dos motores pasan a `abierto_falla` a la vez y
    siguen con la curva. Al reconectarlo, a los `SPEED_REENTER_MS` vuelve a
    `cerrado`.
-4. Grabar con `scripts/telemetria.py --csv datos/lazo.csv` y graficar `rm`
-   contra `rpm` de cada motor (no `target`: incluye la rampa y el tiempo de
-   respuesta del motor, y hace parecer error lo que no lo es).
+4. `scripts/ensayo.py lazo` (ver "Ensayos de los motores"): graba a 100 Hz y
+   grafica `rm` contra `rpm` de cada motor (no `target`: incluye la rampa y el
+   tiempo de respuesta del motor, y hace parecer error lo que no lo es).
 
 | Sintoma | Causa probable | Que hacer |
 |---|---|---|
 | `i` pegado en +-`SPEED_I_MAX_PCT` | La curva esta muy mal, o el motor no llega a esa velocidad | Recalibrar la curva, o pedir menos |
-| `rpm` oscila alrededor de `rm` | Ganancias altas | Bajar `SPEED_KP` y `SPEED_KI` |
+| `rpm` oscila alrededor de `rm` | Ganancias altas | Bajar `kp` y `ki` |
 | `rpm` va atras de `rm` y tarda en alcanzarla | Ganancias bajas | Subirlas |
 | Sobrepico al terminar la rampa | `SPEED_REF_TAU_MS` menor que el tiempo de respuesta real del motor | Subirlo |
 | Duty al 100 % y `rpm` en sentido contrario | Signo del encoder | Cambiar `ENC_x_SIGN` |
 
 Las ganancias de `config.h` son **provisorias**: salen de simular un motor de
 primer orden con la curva provisoria. Los valores reales salen de identificar
-el motor en el agua (escalon en modo `duty`: ganancia y constante de tiempo).
+el motor en el agua (`scripts/ensayo.py escalon`). Las ganancias se prueban en
+marcha con `barco/motor/tune` y, cuando andan, se copian a `config.h`
+(`SPEED_KP`, `SPEED_KI`, `SPEED_I_MAX_PCT`, `SPEED_REF_TAU_MS`).
 
 Volver atras: `MOTOR_CLOSED_LOOP 0` y reflashear. Con el lazo abierto el duty
 es exactamente el de la curva, como antes de que existiera el PI.
+
+## Ensayos de los motores
+
+`scripts/ensayo.py` manda la secuencia de setpoints, activa el registro a
+100 Hz (`barco/motor/log`), graba `datos/<ensayo>_<fecha>.csv` (con un `.json`
+al lado: parametros y ganancias) y un `.png`, y analiza:
+
+| Ensayo    | Que hace                                   | Que da                          |
+|-----------|--------------------------------------------|---------------------------------|
+| `signo`   | Duty positivo en cada motor por separado   | Si `ENC_x_SIGN` esta bien, encoders cruzados, motor que no gira |
+| `curva`   | Barrido de duty (40..100 %, de a 5)        | Tabla para `motor_calibration.h` y el duty de arranque |
+| `escalon` | Escalones de duty (80 <-> 95 %)            | K, tau y retardo de cada motor, y las ganancias sugeridas |
+| `lazo`    | Escalones de RPM con el lazo cerrado       | Sobrepico, establecimiento, error final, saturacion, y un diagnostico |
+
+```
+conda env create -f scripts/environment.yml     # una vez
+conda activate claus-qr
+scripts/ensayo.py signo
+scripts/ensayo.py lazo --kp 0.3 --ki 2 --tau-ref 150
+scripts/ensayo.py analizar datos/escalon_20261209_101500.csv --lambda 1.5
+```
+
+Cada ensayo acepta `--motores a|b|ab` y `--espera` (segundos por paso);
+`scripts/ensayo.py <ensayo> -h` lista el resto. Ctrl-C para los motores. Las
+ganancias que manda `lazo` quedan puestas hasta reiniciar el ESP32.
 
 ## Telemetria
 
