@@ -3,7 +3,7 @@
 #pragma once
 
 #include <stdbool.h>
-#include "cmd_parser.h"
+#include "motor_cmd.h"
 #include "encoders.h"
 #include "speed_ctrl.h"
 
