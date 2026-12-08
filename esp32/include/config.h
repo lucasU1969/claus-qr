@@ -31,6 +31,20 @@
 // Telemetria completa (barco/telemetria): todo el barco en un mensaje.
 #define TELEM_PERIOD_MS        100     // 10 Hz
 
+// ---- Lazo de velocidad (PI con la curva como feedforward, speed_ctrl.h) ----
+// VALORES PROVISORIOS: salen de simular un motor de primer orden con la curva
+// provisoria (K ~ 4 RPM por % de duty, tau ~ 150 ms supuesta) y lambda = tau:
+//   Kp = tau / (K * lambda),  Ki = Kp / tau.
+// Reemplazar por los de la identificacion en el agua (escalon en modo duty).
+#define SPEED_KP               0.25f    // % de duty por RPM de error
+#define SPEED_KI               1.7f     // % de duty por RPM y por segundo
+// Cuanto se puede apartar el integrador de la curva (% de duty).
+#define SPEED_I_MAX_PCT        25.0f
+// Constante de tiempo del modelo de referencia: la tau del motor. Evita que
+// el PI integre el retraso normal del motor y se pase al terminar la rampa.
+// 0 = sin modelo.
+#define SPEED_REF_TAU_MS       150.0f
+
 // ---- Encoders AS5600 (uno por motor, en el eje de salida) ----
 // Motor A en el bus I2C 0 (con la IMU), motor B en el bus 1. Por ahora solo
 // miden: el control sigue en lazo abierto.
