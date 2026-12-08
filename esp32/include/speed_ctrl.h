@@ -83,3 +83,17 @@ speed_loop_state_t speed_loop_gate_update(speed_loop_gate_t *g, bool requested,
                                           uint32_t now_ms);
 
 const char *speed_loop_state_name(speed_loop_state_t s);
+
+// ---- Que duty aplicar en cada motor ----
+//
+// Lazo cerrado (gate CLOSED) y motor en modo rpm: el duty del PI. Si no, el
+// de la curva (out->duty_pct, el de lazo abierto) y el PI queda reseteado, asi
+// que al cerrarse arranca sin salto: integrador en 0 y el modelo de
+// referencia desde la velocidad medida. En *motor_loop deja el estado de este
+// motor: el del gate, salvo que con el lazo cerrado un motor en modo duty
+// esta abierto.
+float speed_ctrl_duty(speed_pi_t *pi, const speed_pi_params_t *prm,
+                      const motor_curve_t *curve, speed_loop_state_t gate,
+                      motor_mode_t mode, const motor_output_t *out,
+                      float meas_rpm, float dt_s,
+                      speed_loop_state_t *motor_loop);

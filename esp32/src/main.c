@@ -10,8 +10,9 @@
 //   joystick PS4 --Bluetooth-->         ESP32 (mismos comandos, en duty)
 //
 // El setpoint en RPM se convierte a duty con la curva calibrada de cada motor
-// (motor_calibration.h): control en lazo abierto. Los encoders AS5600 miden
-// la velocidad real y se informa al lado de la estimada, sin usarla todavia.
+// (motor_calibration.h). Con MOTOR_CLOSED_LOOP, un PI por motor corrige ese
+// duty con la velocidad que miden los encoders AS5600 (speed_ctrl.h); si un
+// encoder falla, los dos motores vuelven a la curva (lazo abierto).
 
 #include "esp_log.h"
 

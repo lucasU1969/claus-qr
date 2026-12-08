@@ -419,6 +419,96 @@ static void test_gate_names(void)
                   "abierto_falla") == 0);
 }
 
+// ---- Que duty aplicar (lo que hace la task de control en cada motor) ----
+
+// Un periodo como en motor_task: rampa, seleccion de duty segun el gate, planta.
+static speed_loop_state_t sim_step_gate(sim_t *s, motor_mode_t mode,
+                                        float target, speed_loop_state_t gate)
+{
+    motor_channel_command(&s->ch, mode, target, s->now);
+    s->now += DT_MS;
+    s->out = motor_channel_step(&s->ch, s->now, DT_MS);
+    speed_loop_state_t loop;
+    s->duty = speed_ctrl_duty(&s->pi, &PRM, &CURVE, gate, s->ch.mode, &s->out,
+                              s->plant.meas, DT_S, &loop);
+    plant_step(&s->plant, s->duty);
+    return loop;
+}
+
+// Con el lazo abierto (por configuracion o por falla), el duty es exactamente
+// el de lazo abierto de siempre, en cualquier situacion.
+static void test_select_open_is_unchanged(void)
+{
+    const speed_loop_state_t gates[] = { SPEED_LOOP_OPEN, SPEED_LOOP_OPEN_FAULT };
+    for (int k = 0; k < 2; k++) {
+        sim_t s;
+        sim_init(&s, 0.8f, 0.15f);
+        struct { motor_mode_t mode; float target; int ms; } seq[] = {
+            { MOTOR_MODE_RPM, 90, 2000 }, { MOTOR_MODE_RPM, -70, 2000 },
+            { MOTOR_MODE_DUTY, 85, 1000 }, { MOTOR_MODE_RPM, 0, 1000 },
+        };
+        for (int j = 0; j < 4; j++) {
+            for (int t = 0; t < seq[j].ms; t += DT_MS) {
+                speed_loop_state_t loop =
+                    sim_step_gate(&s, seq[j].mode, seq[j].target, gates[k]);
+                assert(s.duty == s.out.duty_pct);
+                assert(loop == gates[k]);
+                assert(s.pi.i == 0.0f);
+            }
+        }
+    }
+}
+
+static void test_select_closed(void)
+{
+    // Lazo cerrado y modo rpm: actua el PI (corrige la curva corrida).
+    sim_t s;
+    sim_init(&s, 0.8f, 0.15f);
+    for (int t = 0; t < 3000; t += DT_MS) {
+        assert(sim_step_gate(&s, MOTOR_MODE_RPM, 90, SPEED_LOOP_CLOSED) ==
+               SPEED_LOOP_CLOSED);
+    }
+    assert(NEAR(s.plant.w, 90, 0.5f) && s.duty > s.out.duty_pct);
+
+    // Lazo cerrado pero modo duty (joystick, motores.sh duty): pasa el duty
+    // tal cual, y ese motor figura abierto.
+    for (int t = 0; t < 1000; t += DT_MS) {
+        assert(sim_step_gate(&s, MOTOR_MODE_DUTY, 80, SPEED_LOOP_CLOSED) ==
+               SPEED_LOOP_OPEN);
+        assert(s.duty == s.out.duty_pct && s.pi.i == 0.0f);
+    }
+}
+
+static void test_select_transitions(void)
+{
+    // Abierto -> cerrado andando: sin salto. El primer duty con el lazo
+    // cerrado es casi el de la curva (integrador en 0, modelo desde lo medido).
+    sim_t s;
+    sim_init(&s, 0.8f, 0.15f);
+    for (int t = 0; t < 2000; t += DT_MS) {
+        sim_step_gate(&s, MOTOR_MODE_RPM, 90, SPEED_LOOP_OPEN);
+    }
+    float w_open = s.plant.w;
+    assert(w_open < 80);                       // la curva corrida no llega
+    sim_step_gate(&s, MOTOR_MODE_RPM, 90, SPEED_LOOP_CLOSED);
+    assert(fabsf(s.duty - s.out.duty_pct) < 1.0f);
+    for (int t = 0; t < 3000; t += DT_MS) {
+        sim_step_gate(&s, MOTOR_MODE_RPM, 90, SPEED_LOOP_CLOSED);
+    }
+    assert(NEAR(s.plant.w, 90, 0.5f) && s.pi.i > 1.0f);
+
+    // Cerrado -> abierto (falla de un encoder): en ese mismo ciclo vuelve al
+    // duty de la curva y el integrador se descarta.
+    speed_loop_state_t loop =
+        sim_step_gate(&s, MOTOR_MODE_RPM, 90, SPEED_LOOP_OPEN_FAULT);
+    assert(loop == SPEED_LOOP_OPEN_FAULT);
+    assert(s.duty == s.out.duty_pct && s.pi.i == 0.0f);
+    for (int t = 0; t < 2000; t += DT_MS) {
+        sim_step_gate(&s, MOTOR_MODE_RPM, 90, SPEED_LOOP_OPEN_FAULT);
+    }
+    assert(NEAR(s.plant.w, w_open, 0.5f));     // vuelve al error de la curva
+}
+
 int main(void)
 {
     test_one_step();
@@ -434,6 +524,9 @@ int main(void)
     test_gate_request();
     test_gate_wraparound();
     test_gate_names();
+    test_select_open_is_unchanged();
+    test_select_closed();
+    test_select_transitions();
     puts("speed_ctrl: OK");
     return 0;
 }

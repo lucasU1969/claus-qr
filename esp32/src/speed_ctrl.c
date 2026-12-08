@@ -104,3 +104,18 @@ const char *speed_loop_state_name(speed_loop_state_t s)
     default:                    return "?";
     }
 }
+
+float speed_ctrl_duty(speed_pi_t *pi, const speed_pi_params_t *prm,
+                      const motor_curve_t *curve, speed_loop_state_t gate,
+                      motor_mode_t mode, const motor_output_t *out,
+                      float meas_rpm, float dt_s,
+                      speed_loop_state_t *motor_loop)
+{
+    if (gate == SPEED_LOOP_CLOSED && mode == MOTOR_MODE_RPM) {
+        *motor_loop = SPEED_LOOP_CLOSED;
+        return speed_pi_step(pi, prm, curve, out->rpm_ref, meas_rpm, dt_s);
+    }
+    speed_pi_reset(pi);
+    *motor_loop = (gate == SPEED_LOOP_CLOSED) ? SPEED_LOOP_OPEN : gate;
+    return out->duty_pct;
+}

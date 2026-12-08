@@ -32,6 +32,10 @@
 #define TELEM_PERIOD_MS        100     // 10 Hz
 
 // ---- Lazo de velocidad (PI con la curva como feedforward, speed_ctrl.h) ----
+// 1 = arranca pidiendo el lazo cerrado (solo actua en modo rpm, y solo con los
+// dos encoders sanos). Dejarlo en 0 hasta haber probado los encoders en banco:
+// con ENC_x_SIGN al reves, el PI empuja para el lado equivocado y satura.
+#define MOTOR_CLOSED_LOOP      0
 // VALORES PROVISORIOS: salen de simular un motor de primer orden con la curva
 // provisoria (K ~ 4 RPM por % de duty, tau ~ 150 ms supuesta) y lambda = tau:
 //   Kp = tau / (K * lambda),  Ki = Kp / tau.
