@@ -44,6 +44,9 @@
 // el PI integre el retraso normal del motor y se pase al terminar la rampa.
 // 0 = sin modelo.
 #define SPEED_REF_TAU_MS       150.0f
+// El lazo se cierra cuando los dos encoders llevan este tiempo sanos (al
+// arrancar y despues de cada falla). Si algo falla, se abre enseguida.
+#define SPEED_REENTER_MS       500
 
 // ---- Encoders AS5600 (uno por motor, en el eje de salida) ----
 // Motor A en el bus I2C 0 (con la IMU), motor B en el bus 1. Por ahora solo

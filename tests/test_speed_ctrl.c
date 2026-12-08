@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "speed_ctrl.h"
 #include "config.h"
@@ -302,6 +303,122 @@ static void test_reversal(void)
     assert(NEAR(s.plant.w, -90, 0.5f));
 }
 
+// ---- Cuando se cierra el lazo ----
+
+static speed_loop_state_t gate(speed_loop_gate_t *g, bool req, bool a, bool b,
+                               uint32_t now)
+{
+    const bool ok[2] = { a, b };
+    return speed_loop_gate_update(g, req, ok, 2, now);
+}
+
+static void test_gate_startup(void)
+{
+    speed_loop_gate_t g;
+    speed_loop_gate_init(&g);
+    assert(g.state == SPEED_LOOP_OPEN);
+
+    // Sin pedirlo, nunca se cierra.
+    for (uint32_t t = 0; t < 5000; t += DT_MS) {
+        assert(gate(&g, false, true, true, t) == SPEED_LOOP_OPEN);
+    }
+
+    // Pedido desde el arranque: espera SPEED_REENTER_MS con los dos sanos.
+    speed_loop_gate_init(&g);
+    const uint32_t t0 = 1000;
+    for (uint32_t t = t0; t < t0 + SPEED_REENTER_MS; t += DT_MS) {
+        assert(gate(&g, true, true, true, t) == SPEED_LOOP_OPEN_FAULT);
+    }
+    assert(gate(&g, true, true, true, t0 + SPEED_REENTER_MS) ==
+           SPEED_LOOP_CLOSED);
+
+    // Pedido, con un encoder caido desde el arranque: abierto por falla.
+    speed_loop_gate_init(&g);
+    for (uint32_t t = 0; t < 5000; t += DT_MS) {
+        assert(gate(&g, true, true, false, t) == SPEED_LOOP_OPEN_FAULT);
+    }
+    // Y si no se pide, abierto a secas (no es una falla del lazo).
+    assert(gate(&g, false, true, false, 5000) == SPEED_LOOP_OPEN);
+}
+
+static void test_gate_fault(void)
+{
+    speed_loop_gate_t g;
+    speed_loop_gate_init(&g);
+    uint32_t t = 0;
+    for (; t <= SPEED_REENTER_MS; t += DT_MS) gate(&g, true, true, true, t);
+    assert(g.state == SPEED_LOOP_CLOSED);
+
+    // Falla cualquiera de los dos: se abre en ese mismo ciclo (para los dos
+    // motores: hay un solo estado).
+    assert(gate(&g, true, false, true, t) == SPEED_LOOP_OPEN_FAULT);
+    t += DT_MS;
+    // Vuelve enseguida, pero tiene que estar sano SPEED_REENTER_MS de nuevo.
+    uint32_t back = t;
+    for (; t < back + SPEED_REENTER_MS; t += DT_MS) {
+        assert(gate(&g, true, true, true, t) == SPEED_LOOP_OPEN_FAULT);
+    }
+    assert(gate(&g, true, true, true, t) == SPEED_LOOP_CLOSED);
+
+    // El otro encoder, igual.
+    t += DT_MS;
+    assert(gate(&g, true, true, false, t) == SPEED_LOOP_OPEN_FAULT);
+
+    // Un encoder que falla a ratos (cada 300 ms, menos que SPEED_REENTER_MS)
+    // no deja que el lazo se cierre.
+    speed_loop_gate_init(&g);
+    for (t = 0; t < 10000; t += DT_MS) {
+        bool b_ok = (t % 300) != 0;
+        assert(gate(&g, true, true, b_ok, t) != SPEED_LOOP_CLOSED);
+    }
+}
+
+static void test_gate_request(void)
+{
+    speed_loop_gate_t g;
+    speed_loop_gate_init(&g);
+    uint32_t t = 0;
+    // Sanos desde hace rato, sin pedirlo.
+    for (; t < 3000; t += DT_MS) gate(&g, false, true, true, t);
+    assert(g.state == SPEED_LOOP_OPEN);
+
+    // Se pide (p. ej. la maquina de estados entra en un modo con lazo): se
+    // cierra enseguida, porque los encoders ya venian sanos.
+    assert(gate(&g, true, true, true, t) == SPEED_LOOP_CLOSED);
+    // Se deja de pedir: abierto en el mismo ciclo.
+    t += DT_MS;
+    assert(gate(&g, false, true, true, t) == SPEED_LOOP_OPEN);
+    t += DT_MS;
+    assert(gate(&g, true, true, true, t) == SPEED_LOOP_CLOSED);
+
+    // Una falla mientras no se pide igual cuenta: al pedirlo despues, espera.
+    t += DT_MS;
+    gate(&g, false, false, true, t);
+    t += DT_MS;
+    assert(gate(&g, true, true, true, t) == SPEED_LOOP_OPEN_FAULT);
+}
+
+static void test_gate_wraparound(void)
+{
+    // El reloj de ms en 32 bits da la vuelta cada ~49 dias.
+    speed_loop_gate_t g;
+    speed_loop_gate_init(&g);
+    uint32_t t0 = UINT32_MAX - 200;
+    gate(&g, true, true, true, t0);
+    assert(gate(&g, true, true, true, t0 + SPEED_REENTER_MS - 10) ==
+           SPEED_LOOP_OPEN_FAULT);
+    assert(gate(&g, true, true, true, t0 + SPEED_REENTER_MS) ==
+           SPEED_LOOP_CLOSED);
+}
+
+static void test_gate_names(void)
+{
+    assert(strcmp(speed_loop_state_name(SPEED_LOOP_OPEN), "abierto") == 0);
+    assert(strcmp(speed_loop_state_name(SPEED_LOOP_CLOSED), "cerrado") == 0);
+    assert(strcmp(speed_loop_state_name(SPEED_LOOP_OPEN_FAULT),
+                  "abierto_falla") == 0);
+}
+
 int main(void)
 {
     test_one_step();
@@ -312,6 +429,11 @@ int main(void)
     test_overshoot();
     test_antiwindup();
     test_reversal();
+    test_gate_startup();
+    test_gate_fault();
+    test_gate_request();
+    test_gate_wraparound();
+    test_gate_names();
     puts("speed_ctrl: OK");
     return 0;
 }

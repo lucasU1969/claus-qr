@@ -1,4 +1,5 @@
 #include "speed_ctrl.h"
+#include "config.h"
 
 #include <math.h>
 
@@ -62,4 +63,44 @@ float speed_pi_step(speed_pi_t *pi, const speed_pi_params_t *prm,
     pi->p = p;
     pi->saturated = duty != u;
     return (float)dir * duty;
+}
+
+void speed_loop_gate_init(speed_loop_gate_t *g)
+{
+    *g = (speed_loop_gate_t){ .state = SPEED_LOOP_OPEN };
+}
+
+speed_loop_state_t speed_loop_gate_update(speed_loop_gate_t *g, bool requested,
+                                          const bool enc_ok[], int n,
+                                          uint32_t now_ms)
+{
+    bool healthy = n > 0;
+    for (int i = 0; i < n; i++) healthy = healthy && enc_ok[i];
+
+    if (!healthy) {
+        g->healthy = false;
+    } else if (!g->healthy) {
+        g->healthy = true;
+        g->healthy_since_ms = now_ms;
+    }
+
+    if (!requested) {
+        g->state = SPEED_LOOP_OPEN;
+    } else if (g->healthy &&
+               (uint32_t)(now_ms - g->healthy_since_ms) >= SPEED_REENTER_MS) {
+        g->state = SPEED_LOOP_CLOSED;
+    } else {
+        g->state = SPEED_LOOP_OPEN_FAULT;
+    }
+    return g->state;
+}
+
+const char *speed_loop_state_name(speed_loop_state_t s)
+{
+    switch (s) {
+    case SPEED_LOOP_OPEN:       return "abierto";
+    case SPEED_LOOP_CLOSED:     return "cerrado";
+    case SPEED_LOOP_OPEN_FAULT: return "abierto_falla";
+    default:                    return "?";
+    }
 }

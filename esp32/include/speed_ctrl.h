@@ -18,6 +18,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 #include "motor_logic.h"
 
 typedef struct {
@@ -49,3 +50,36 @@ void speed_pi_reset(speed_pi_t *pi);
 float speed_pi_step(speed_pi_t *pi, const speed_pi_params_t *prm,
                     const motor_curve_t *curve, float rpm_ref,
                     float meas_rpm, float dt_s);
+
+// ---- Cuando se cierra el lazo ----
+//
+// Para los dos motores o para ninguno: si un motor quedara en lazo cerrado y
+// el otro en abierto, ante el mismo setpoint girarian distinto y el barco se
+// desviaria solo, justo cuando hay una falla. Se cierra solo si se pide y los
+// dos encoders estan sanos (dato valido y motor no trabado) hace al menos
+// SPEED_REENTER_MS: un encoder que falla a ratos no hace que el lazo se abra y
+// se cierre a cada rato. Cuando algo falla, se abre en el mismo ciclo.
+
+typedef enum {
+    SPEED_LOOP_OPEN = 0,     // no se pidio lazo cerrado
+    SPEED_LOOP_CLOSED,
+    SPEED_LOOP_OPEN_FAULT,   // se pidio, pero un encoder no sirve (o se esta
+                             // esperando SPEED_REENTER_MS despues de una falla)
+} speed_loop_state_t;
+
+typedef struct {
+    speed_loop_state_t state;
+    bool     healthy;        // los encoders estaban sanos en el ultimo paso
+    uint32_t healthy_since_ms;
+} speed_loop_gate_t;
+
+void speed_loop_gate_init(speed_loop_gate_t *g);
+
+// requested: se quiere el lazo cerrado (configuracion o maquina de estados).
+// enc_ok[i]: el encoder del motor i da un dato valido y el motor no esta
+// trabado. Devuelve el estado, que vale para todos los motores.
+speed_loop_state_t speed_loop_gate_update(speed_loop_gate_t *g, bool requested,
+                                          const bool enc_ok[], int n,
+                                          uint32_t now_ms);
+
+const char *speed_loop_state_name(speed_loop_state_t s);
