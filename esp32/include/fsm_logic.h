@@ -1,0 +1,147 @@
+// Logica pura de la maquina de estados del barco (ver FSM.md): estados,
+// eventos, guardas y tabla de transiciones. Sin hardware ni FreeRTOS: se
+// prueba en la PC (tests/test_fsm_logic.c). La task que la alimenta arma los
+// eventos y las entradas, y aplica las salidas.
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "bat_logic.h"
+
+// AUTO es un solo estado: sus fases (esperar la largada, buscar la isla, dar
+// vueltas, volver) son del navegador, no de la FSM.
+typedef enum {
+    FSM_INIT = 0,
+    FSM_IDLE,
+    FSM_RC,
+    FSM_AUTO,
+    FSM_ERROR,
+    FSM_SAFE,
+    FSM_N_ESTADOS,
+} fsm_estado_t;
+
+typedef enum {
+    FSM_EV_TICK = 0,          // lo manda la task en cada periodo
+    FSM_EV_ORDEN_RC,
+    FSM_EV_ORDEN_IDLE,
+    FSM_EV_ORDEN_AUTO,
+    FSM_EV_ORDEN_VOLVER,
+    FSM_EV_ORDEN_ESTOP,
+    FSM_EV_ORDEN_RESET,
+    FSM_EV_OVERRIDE,          // un stick paso el umbral
+    FSM_EV_AUTOTEST_OK,
+    FSM_EV_AUTOTEST_FALLA,
+    FSM_EV_BAT_BAJA,
+    FSM_EV_BAT_CRITICA,
+    FSM_EV_FALLA_SENSOR,
+    FSM_EV_FALLA_SISTEMA,
+    FSM_EV_ENLACES_PERDIDOS,
+    FSM_EV_AUTO_FIN,          // el navegador llego a la base
+    FSM_EV_AUTO_FALLA,        // el navegador no puede seguir (timeout, reflejo)
+    FSM_N_EVENTOS,
+} fsm_ev_t;
+
+typedef enum {
+    FSM_ORIGEN_INTERNO = 0,
+    FSM_ORIGEN_JOYSTICK,
+    FSM_ORIGEN_MQTT,
+} fsm_origen_t;
+
+// Por que el barco esta en ERROR o en SAFE.
+typedef enum {
+    FSM_CAUSA_NINGUNA = 0,
+    FSM_CAUSA_ESTOP,
+    FSM_CAUSA_BATERIA,
+    FSM_CAUSA_SENSOR,
+    FSM_CAUSA_ENLACE,
+    FSM_CAUSA_AUTONOMO,
+    FSM_CAUSA_SISTEMA,
+} fsm_causa_t;
+
+// Lo que hace una fila ademas de cambiar de estado.
+typedef enum {
+    FSM_ACC_NINGUNA = 0,
+    FSM_ACC_VOLVER,           // pedirle al navegador que vuelva a la base
+} fsm_accion_t;
+
+// Quien comanda los motores en cada estado.
+typedef enum {
+    FSM_MOTORES_STOP = 0,
+    FSM_MOTORES_RC,           // joystick, o MQTT si el joystick esta en reposo
+    FSM_MOTORES_NAVEGADOR,
+} fsm_motores_t;
+
+typedef struct {
+    fsm_ev_t     tipo;
+    fsm_origen_t origen;
+} fsm_evento_t;
+
+// Lo que las guardas necesitan saber del barco. Lo arma la task en cada tick.
+typedef struct {
+    bool        joy_conectado;
+    bool        joy_en_reposo;     // los dos sticks dentro de la zona muerta
+    bool        mqtt_conectado;
+    bool        imu_ok;            // datos frescos
+    bool        sonar_izq_ok;
+    bool        sonar_frente_ok;
+    bat_level_t bat;
+} fsm_entradas_t;
+
+typedef struct {
+    fsm_estado_t estado;
+    fsm_causa_t  causa;           // vale en ERROR y en SAFE
+    bool         volver;          // en AUTO: el navegador tiene que volver
+    uint32_t     desde_ms;        // cuando se entro al estado actual
+} fsm_t;
+
+// Lo que paso en un fsm_step que aplico una fila: para el registro. desde y
+// hacia son iguales cuando la fila no cambia de estado (pedir volver).
+typedef struct {
+    uint32_t     t_ms;
+    fsm_estado_t desde;
+    fsm_estado_t hacia;
+    fsm_ev_t     evento;
+    fsm_origen_t origen;
+    fsm_causa_t  causa;
+} fsm_transicion_t;
+
+// Una fila de la tabla de transiciones. desde es una mascara de estados
+// (FSM_BIT(estado)); guarda NULL significa que siempre se cumple. causa se
+// guarda en el fsm_t al entrar a ERROR o a SAFE.
+#define FSM_BIT(e)  (1u << (e))
+
+typedef bool (*fsm_guarda_t)(const fsm_t *f, const fsm_evento_t *ev,
+                             const fsm_entradas_t *in);
+
+typedef struct {
+    uint16_t     desde;
+    fsm_ev_t     evento;
+    fsm_guarda_t guarda;
+    fsm_estado_t hacia;
+    fsm_causa_t  causa;
+    fsm_accion_t accion;
+} fsm_fila_t;
+
+// La tabla, para los tests (que no haya dos filas para el mismo estado y
+// evento, que todo estado alcanzable tenga salida, etc.).
+const fsm_fila_t *fsm_tabla(unsigned *n);
+
+void fsm_init(fsm_t *f, uint32_t now_ms);
+
+// Procesa un evento. Si hay una fila de la tabla para el estado actual y el
+// evento, y su guarda se cumple, la aplica, completa *tr (si no es NULL) y
+// devuelve true. Si no, no cambia nada y devuelve false.
+bool fsm_step(fsm_t *f, const fsm_evento_t *ev, const fsm_entradas_t *in,
+              uint32_t now_ms, fsm_transicion_t *tr);
+
+fsm_motores_t fsm_motores(fsm_estado_t e);
+
+// Guardas, publicas para que la task y los tests las consulten.
+bool fsm_puede_rc(const fsm_entradas_t *in, fsm_origen_t origen);
+bool fsm_puede_auto(const fsm_entradas_t *in);
+
+const char *fsm_estado_name(fsm_estado_t e);
+const char *fsm_ev_name(fsm_ev_t e);
+const char *fsm_origen_name(fsm_origen_t o);
+const char *fsm_causa_name(fsm_causa_t c);

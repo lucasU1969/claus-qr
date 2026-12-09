@@ -51,6 +51,7 @@ esp32/src/
   telemetria.c               barco/telemetria a 10 Hz
   joy_logic.c                joystick -> duty: armado, mezcla (sin hardware)
   joystick.c                 joystick de PS4 por Bluetooth (Bluepad32)
+  fsm_logic.c                maquina de estados: tabla y guardas (sin hardware)
 scripts/instalar_bluepad32.sh  baja Bluepad32 a esp32/components/
 scripts/motores.sh           envia un setpoint desde la laptop
 scripts/sonar_stats.py       resumen de las mediciones de los sonares
@@ -60,7 +61,8 @@ scripts/environment.yml      entorno de conda para ensayo.py
 tests/                       tests en la PC
 ```
 
-Ver `PINMAP.md` (cableado) y `COMMS.md` (topics y payloads).
+Ver `PINMAP.md` (cableado), `COMMS.md` (topics y payloads) y `FSM.md` (modos de
+operacion).
 
 ## Antes de energizar
 
