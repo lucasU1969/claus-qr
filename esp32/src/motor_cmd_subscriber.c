@@ -80,7 +80,8 @@ static void on_data(const esp_mqtt_event_handle_t ev)
         ESP_LOGW(TAG, "payload invalido: '%.*s'", ev->data_len, ev->data);
         return;
     }
-    motor_task_apply(&cmd);
+    // Pasa por el arbitro: solo se aplica en RC (la parada, siempre).
+    fsm_task_motor(FSM_ORIGEN_MQTT, &cmd, false);
 }
 
 static void on_mqtt_event(void *arg, esp_event_base_t base,
@@ -101,8 +102,9 @@ static void on_mqtt_event(void *arg, esp_event_base_t base,
     case MQTT_EVENT_DISCONNECTED:
         if (s_connected) {
             s_connected = false;
-            motor_task_stop_all();
-            ESP_LOGW(TAG, "broker desconectado -> motores detenidos");
+            // Frena solo si MQTT era el que manejaba: el joystick sigue.
+            fsm_task_enlace_perdido(FSM_ORIGEN_MQTT);
+            ESP_LOGW(TAG, "broker desconectado");
         }
         break;
     case MQTT_EVENT_DATA:

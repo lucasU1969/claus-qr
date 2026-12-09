@@ -1,39 +1,53 @@
-// Logica pura del joystick: ejes y botones -> comando de motores (en duty).
-// Sin dependencias de ESP-IDF ni de Bluepad32.
+// Logica pura del joystick: sticks -> comando de motores (en duty) y botones
+// -> ordenes para la maquina de estados. Sin dependencias de ESP-IDF ni de
+// Bluepad32.
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
 #include "motor_cmd.h"
+#include "fsm_logic.h"
+
+// Botones que usa el barco (mapeo en FSM.md).
+enum {
+    JOY_BTN_X        = 1u << 0,   // cruz      -> ORDEN_RC
+    JOY_BTN_CIRCULO  = 1u << 1,   //           -> ORDEN_IDLE
+    JOY_BTN_PS       = 1u << 2,   //           -> ORDEN_ESTOP
+    JOY_BTN_TRIANG   = 1u << 3,   // triangulo -> ORDEN_AUTO
+    JOY_BTN_R1       = 1u << 4,   //           -> ORDEN_VOLVER
+    JOY_BTN_OPTIONS  = 1u << 5,   //           -> ORDEN_RESET
+};
+#define JOY_N_BOTONES  6
 
 typedef struct {
-    float lx, ly;    // stick izquierdo, -1..1. y > 0 = hacia adelante
-    float rx, ry;    // stick derecho, idem
-    bool  arm;       // X (cruz)
-    bool  disarm;    // O (circulo) o PS
+    float    lx, ly;     // stick izquierdo, -1..1. y > 0 = hacia adelante
+    float    rx, ry;     // stick derecho, idem
+    uint16_t botones;    // JOY_BTN_* apretados
 } joy_input_t;
 
-typedef enum {
-    JOY_NONE = 0,    // no hay que hacer nada
-    JOY_APPLY,       // aplicar el comando devuelto
-    JOY_STOP,        // frenar los dos motores
-} joy_action_t;
-
 typedef struct {
-    bool     armed;
-    bool     sent;           // ya se mando al menos un comando armado
+    uint16_t botones;        // los del reporte anterior
+    bool     sent;           // ya se mando al menos un comando
     uint32_t last_send_ms;
 } joy_state_t;
 
 void joy_init(joy_state_t *s);
 
-// Procesa un reporte del joystick. Con JOY_APPLY, `out` trae duty para los dos
-// motores. Limita los envios a uno cada JOY_SEND_PERIOD_MS.
-joy_action_t joy_update(joy_state_t *s, const joy_input_t *in,
-                        uint32_t now_ms, motor_cmd_t *out);
+// Las ordenes de los botones que se acaban de apretar (flanco), con
+// ORDEN_ESTOP primero. Devuelve cuantas escribio en out[].
+unsigned joy_ordenes(joy_state_t *s, uint16_t botones,
+                     fsm_ev_t out[JOY_N_BOTONES]);
 
-// El joystick se desconecto: desarma. Devuelve JOY_STOP si estaba armado.
-joy_action_t joy_disconnect(joy_state_t *s);
+// Comando de motores con los sticks, a lo sumo uno cada JOY_SEND_PERIOD_MS.
+// Devuelve false si todavia no toca mandar.
+bool joy_comando(joy_state_t *s, const joy_input_t *in, uint32_t now_ms,
+                 motor_cmd_t *out);
+
+// Algun stick fuera de la zona muerta.
+bool joy_activo(const joy_input_t *in);
+
+// El eje mas desplazado de los dos sticks, 0..1.
+float joy_stick_max(const joy_input_t *in);
 
 // Expuestas para tests.
 float joy_deadzone(float v); // -1..1 -> -1..1

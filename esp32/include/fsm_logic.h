@@ -187,8 +187,10 @@ unsigned fsm_flancos(const fsm_condiciones_t *antes,
 
 // ---- Autotest ----
 //
-// Lo que se revisa al arrancar. Los criticos (bateria y encoders) impiden
-// manejar: si fallan, ERROR(SISTEMA). Los demas solo bloquean AUTO.
+// Lo que se revisa al arrancar. Solo la bateria es critica: sin lectura no
+// se sabe si se puede manejar, y va a ERROR(SISTEMA). Un encoder caido deja
+// el lazo abierto (motor_task lo maneja solo); la IMU y los sonares caidos
+// bloquean AUTO (por puede_auto). Esos se informan, pero no frenan.
 typedef enum {
     FSM_CHQ_BATERIA = 0,
     FSM_CHQ_ENCODER_A,
@@ -218,6 +220,43 @@ fsm_autotest_t fsm_autotest(const fsm_chq_res_t res[FSM_N_CHEQUEOS],
                             uint32_t transcurrido_ms);
 bool fsm_chequeo_critico(fsm_chequeo_t c);
 const char *fsm_chequeo_name(fsm_chequeo_t c);
+
+// ---- Arbitraje de los comandos de motor ----
+//
+// El joystick y barco/motor/cmd no mandan a los motores: le piden al arbitro,
+// que decide con el estado de la FSM. Recuerda quien estaba manejando, para
+// frenar cuando ese deja de mandar.
+typedef struct {
+    fsm_origen_t maneja;      // INTERNO = nadie
+    bool         joy_activo;  // el ultimo comando del joystick tenia un stick
+                              // fuera de la zona muerta
+} fsm_arbitro_t;
+
+typedef enum {
+    FSM_ARB_DESCARTAR = 0,
+    FSM_ARB_APLICAR,          // aplicar el comando que se pidio
+    FSM_ARB_FRENAR,           // frenar los dos motores
+} fsm_arb_t;
+
+void fsm_arbitro_init(fsm_arbitro_t *a);
+
+// Un comando de motor de origen JOYSTICK o MQTT. es_stop: el comando es la
+// parada ({"stop":true}), que se acepta siempre. joy_activo: con origen
+// JOYSTICK, si algun stick esta fuera de la zona muerta.
+//   - Fuera de RC, se descarta.
+//   - En RC manda el joystick mientras tenga un stick movido; si no, MQTT.
+//   - Cuando el joystick vuelve al reposo, FRENAR una vez: si no, el ultimo
+//     comando seguiria hasta el timeout de los motores.
+fsm_arb_t fsm_arbitrar(fsm_arbitro_t *a, fsm_estado_t estado,
+                       fsm_origen_t origen, bool es_stop, bool joy_activo);
+
+// Se perdio un enlace (JOYSTICK o MQTT). FRENAR si era el que manejaba en RC;
+// si no, el otro sigue.
+fsm_arb_t fsm_arbitro_enlace_perdido(fsm_arbitro_t *a, fsm_estado_t estado,
+                                     fsm_origen_t origen);
+
+// Una transicion cambio quien manda (fsm_motores): nadie maneja.
+void fsm_arbitro_olvidar(fsm_arbitro_t *a);
 
 fsm_motores_t fsm_motores(fsm_estado_t e);
 

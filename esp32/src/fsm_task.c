@@ -3,6 +3,7 @@
 #include "estado_barco.h"
 #include "joystick.h"
 #include "mqtt_link.h"
+#include "motor_task.h"
 #include "config.h"
 
 #include <stdio.h>
@@ -10,6 +11,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -26,6 +28,14 @@ static const char *TAG = "fsm";
 static QueueHandle_t  s_ordenes;
 static portMUX_TYPE   s_lock = portMUX_INITIALIZER_UNLOCKED;
 static fsm_t          s_pub;          // copia para fsm_task_get
+
+// El arbitro y el estado que usa. Un mutex (no un spinlock) porque adentro
+// se llama a motor_task, que bloquea. Cambiar de estado y frenar se hace con
+// el mutex tomado: asi un comando que llega justo en ese momento ve el estado
+// nuevo, y no queda un comando viejo andando despues del frenado.
+static SemaphoreHandle_t s_arb_lock;
+static fsm_arbitro_t     s_arb;
+static fsm_estado_t      s_arb_estado;
 
 // Solo los usa la task.
 static fsm_t          s_fsm;
@@ -82,7 +92,7 @@ static fsm_entradas_t armar_entradas(const foto_t *f)
 {
     return (fsm_entradas_t){
         .joy_conectado   = f->joy.conectado,
-        .joy_en_reposo   = f->joy.conectado && f->joy.stick_max < JOY_DEADZONE,
+        .joy_en_reposo   = f->joy.conectado && f->joy.stick_max <= JOY_DEADZONE,
         .mqtt_conectado  = f->mqtt,
         .imu_ok          = imu_ok(&f->barco),
         .sonar_izq_ok    = sonar_ok(&f->barco, FSM_SONAR_IZQ),
@@ -151,8 +161,10 @@ static void informar_autotest(const fsm_chq_res_t r[FSM_N_CHEQUEOS],
             ESP_LOGE(TAG, "autotest: %s %s (critico)",
                      fsm_chequeo_name((fsm_chequeo_t)c), que);
         } else {
-            ESP_LOGW(TAG, "autotest: %s %s (AUTO bloqueado)",
-                     fsm_chequeo_name((fsm_chequeo_t)c), que);
+            const bool enc = c == FSM_CHQ_ENCODER_A || c == FSM_CHQ_ENCODER_B;
+            ESP_LOGW(TAG, "autotest: %s %s (%s)",
+                     fsm_chequeo_name((fsm_chequeo_t)c), que,
+                     enc ? "lazo abierto" : "AUTO bloqueado");
         }
     }
     ESP_LOGI(TAG, "autotest: %s", res == FSM_AUTOTEST_OK ? "ok" : "FALLA");
@@ -327,9 +339,17 @@ static void fsm_task(void *arg)
         avisar_ignoradas(evs, n, out, n_out, estado_antes);
 
         if (n_out > 0) {
+            xSemaphoreTake(s_arb_lock, portMAX_DELAY);
+            // Cambio quien manda: frenar lo que estaba andando.
+            if (fsm_motores(s_fsm.estado) != fsm_motores(estado_antes)) {
+                fsm_arbitro_olvidar(&s_arb);
+                motor_task_stop_all();
+            }
+            s_arb_estado = s_fsm.estado;
             taskENTER_CRITICAL(&s_lock);
             s_pub = s_fsm;
             taskEXIT_CRITICAL(&s_lock);
+            xSemaphoreGive(s_arb_lock);
         }
         if (n_out > 0 || (s_estado_pendiente && foto.mqtt)) {
             publicar_estado(t);
@@ -344,11 +364,14 @@ static void fsm_task(void *arg)
 void fsm_task_start(void)
 {
     s_ordenes = xQueueCreate(FSM_COLA_ORDENES, sizeof(fsm_evento_t));
-    if (!s_ordenes) abort();
+    s_arb_lock = xSemaphoreCreateMutex();
+    if (!s_ordenes || !s_arb_lock) abort();
+    fsm_arbitro_init(&s_arb);
 
     fsm_init(&s_fsm, now_ms());
     fsm_registro_init(&s_registro);
     s_pub = s_fsm;
+    s_arb_estado = s_fsm.estado;
     s_estado_pendiente = true;      // INIT, en cuanto haya broker
 
     if (xTaskCreate(fsm_task, "fsm", FSM_STACK_BYTES, NULL, FSM_TASK_PRIO,
@@ -367,6 +390,35 @@ bool fsm_task_orden(fsm_ev_t orden, fsm_origen_t origen)
 void fsm_task_pedir_registro(void)
 {
     s_registro_pedido = true;
+}
+
+bool fsm_task_motor(fsm_origen_t origen, const motor_cmd_t *cmd,
+                    bool joy_activo)
+{
+    if (!s_arb_lock) return false;      // la task todavia no arranco
+    xSemaphoreTake(s_arb_lock, portMAX_DELAY);
+    const fsm_arb_t r = fsm_arbitrar(&s_arb, s_arb_estado, origen, cmd->stop,
+                                     joy_activo);
+    if (r == FSM_ARB_APLICAR) {
+        motor_task_apply(cmd);
+    } else if (r == FSM_ARB_FRENAR) {
+        motor_task_stop_all();
+    }
+    xSemaphoreGive(s_arb_lock);
+    return r == FSM_ARB_APLICAR;
+}
+
+void fsm_task_enlace_perdido(fsm_origen_t origen)
+{
+    if (!s_arb_lock) return;
+    xSemaphoreTake(s_arb_lock, portMAX_DELAY);
+    if (fsm_arbitro_enlace_perdido(&s_arb, s_arb_estado, origen) ==
+        FSM_ARB_FRENAR) {
+        motor_task_stop_all();
+        ESP_LOGW(TAG, "se perdio %s, que manejaba -> motores detenidos",
+                 fsm_origen_name(origen));
+    }
+    xSemaphoreGive(s_arb_lock);
 }
 
 void fsm_task_get(fsm_t *out)

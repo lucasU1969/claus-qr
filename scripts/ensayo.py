@@ -76,6 +76,9 @@ class Barco:
         if not self.conectado.wait(3):
             sys.exit(f"el broker {broker} no respondio")
         threading.Thread(target=self._repetir, daemon=True).start()
+        # Los comandos de motor solo se aplican en RC (FSM.md). Si el barco
+        # esta en SAFE hace falta {"orden":"reset"} antes.
+        self.c.publish(f"{prefix}/fsm/cmd", '{"orden":"rc"}', qos=1)
 
     def topic(self, sub):
         return f"{self.prefix}/motor/{sub}"

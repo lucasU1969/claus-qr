@@ -45,10 +45,21 @@ float joy_to_duty(float v)
     return v > 0.0f ? duty : -duty;
 }
 
-static bool centered(const joy_input_t *in)
+static float clamp_abs(float v)
 {
-    return joy_deadzone(in->lx) == 0.0f && joy_deadzone(in->ly) == 0.0f &&
-           joy_deadzone(in->rx) == 0.0f && joy_deadzone(in->ry) == 0.0f;
+    return fabsf(clamp1(v));
+}
+
+bool joy_activo(const joy_input_t *in)
+{
+    return joy_deadzone(in->lx) != 0.0f || joy_deadzone(in->ly) != 0.0f ||
+           joy_deadzone(in->rx) != 0.0f || joy_deadzone(in->ry) != 0.0f;
+}
+
+float joy_stick_max(const joy_input_t *in)
+{
+    return fmaxf(fmaxf(clamp_abs(in->lx), clamp_abs(in->ly)),
+                 fmaxf(clamp_abs(in->rx), clamp_abs(in->ry)));
 }
 
 void joy_init(joy_state_t *s)
@@ -56,21 +67,36 @@ void joy_init(joy_state_t *s)
     *s = (joy_state_t){0};
 }
 
-joy_action_t joy_update(joy_state_t *s, const joy_input_t *in,
-                        uint32_t now_ms, motor_cmd_t *out)
+// En orden de prioridad: si se aprietan varios a la vez, la parada primero.
+static const struct {
+    uint16_t boton;
+    fsm_ev_t orden;
+} BOTONES[JOY_N_BOTONES] = {
+    { JOY_BTN_PS,      FSM_EV_ORDEN_ESTOP },
+    { JOY_BTN_CIRCULO, FSM_EV_ORDEN_IDLE },
+    { JOY_BTN_X,       FSM_EV_ORDEN_RC },
+    { JOY_BTN_TRIANG,  FSM_EV_ORDEN_AUTO },
+    { JOY_BTN_R1,      FSM_EV_ORDEN_VOLVER },
+    { JOY_BTN_OPTIONS, FSM_EV_ORDEN_RESET },
+};
+
+unsigned joy_ordenes(joy_state_t *s, uint16_t botones,
+                     fsm_ev_t out[JOY_N_BOTONES])
 {
-    if (in->disarm) {
-        bool was = s->armed;
-        s->armed = false;
-        return was ? JOY_STOP : JOY_NONE;
+    const uint16_t nuevos = (uint16_t)(botones & ~s->botones);
+    s->botones = botones;
+    unsigned n = 0;
+    for (int i = 0; i < JOY_N_BOTONES; i++) {
+        if (nuevos & BOTONES[i].boton) out[n++] = BOTONES[i].orden;
     }
-    if (!s->armed) {
-        if (!in->arm || !centered(in)) return JOY_NONE;
-        s->armed = true;
-        s->sent  = false;
-    }
+    return n;
+}
+
+bool joy_comando(joy_state_t *s, const joy_input_t *in, uint32_t now_ms,
+                 motor_cmd_t *out)
+{
     if (s->sent && (now_ms - s->last_send_ms) < JOY_SEND_PERIOD_MS) {
-        return JOY_NONE;
+        return false;
     }
 
     float a, b;
@@ -94,12 +120,5 @@ joy_action_t joy_update(joy_state_t *s, const joy_input_t *in,
 
     s->sent         = true;
     s->last_send_ms = now_ms;
-    return JOY_APPLY;
-}
-
-joy_action_t joy_disconnect(joy_state_t *s)
-{
-    bool was = s->armed;
-    joy_init(s);
-    return was ? JOY_STOP : JOY_NONE;
+    return true;
 }

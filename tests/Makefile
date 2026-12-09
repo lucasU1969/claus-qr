@@ -6,7 +6,8 @@ CFLAGS := -std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined \
           -I../esp32/include
 
 all: test_motor_logic test_cmd_parser test_sonar_logic test_bat_logic \
-     test_imu_logic test_enc_logic test_speed_ctrl test_fsm_logic
+     test_imu_logic test_enc_logic test_speed_ctrl test_fsm_logic \
+     test_joy_logic
 	./test_motor_logic
 	./test_cmd_parser
 	./test_sonar_logic
@@ -15,6 +16,7 @@ all: test_motor_logic test_cmd_parser test_sonar_logic test_bat_logic \
 	./test_enc_logic
 	./test_speed_ctrl
 	./test_fsm_logic
+	./test_joy_logic
 
 test_motor_logic: test_motor_logic.c ../esp32/src/motor_logic.c
 	$(CC) $(CFLAGS) $^ -o $@ -lm
@@ -40,7 +42,10 @@ test_speed_ctrl: test_speed_ctrl.c ../esp32/src/speed_ctrl.c ../esp32/src/motor_
 test_fsm_logic: test_fsm_logic.c ../esp32/src/fsm_logic.c
 	$(CC) $(CFLAGS) $^ -o $@
 
+test_joy_logic: test_joy_logic.c ../esp32/src/joy_logic.c
+	$(CC) $(CFLAGS) $^ -o $@ -lm
+
 clean:
-	rm -f test_motor_logic test_cmd_parser test_sonar_logic test_bat_logic test_imu_logic test_enc_logic test_speed_ctrl test_fsm_logic
+	rm -f test_motor_logic test_cmd_parser test_sonar_logic test_bat_logic test_imu_logic test_enc_logic test_speed_ctrl test_fsm_logic test_joy_logic
 
 .PHONY: all clean

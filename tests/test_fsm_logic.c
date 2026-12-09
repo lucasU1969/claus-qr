@@ -724,16 +724,104 @@ static void test_autotest(void)
         }
         assert(strcmp(fsm_chequeo_name((fsm_chequeo_t)c), "?") != 0);
     }
-    assert(criticos == 3);
+    assert(criticos == 1);
     assert(fsm_chequeo_critico(FSM_CHQ_BATERIA));
-    assert(fsm_chequeo_critico(FSM_CHQ_ENCODER_A));
-    assert(fsm_chequeo_critico(FSM_CHQ_ENCODER_B));
     assert(strcmp(fsm_chequeo_name(FSM_N_CHEQUEOS), "?") == 0);
 
     // Sin IMU ni sonares: arranca igual, pero no puede entrar a AUTO.
     for (int k = 0; k < FSM_N_CHEQUEOS; k++) r[k] = FSM_CHQ_OK;
     r[FSM_CHQ_IMU] = r[FSM_CHQ_SONAR_IZQ] = FSM_CHQ_FALLA;
     assert(fsm_autotest(r, T) == FSM_AUTOTEST_OK);
+    // Sin encoders: arranca igual, con el lazo abierto.
+    for (int k = 0; k < FSM_N_CHEQUEOS; k++) r[k] = FSM_CHQ_OK;
+    r[FSM_CHQ_ENCODER_A] = r[FSM_CHQ_ENCODER_B] = FSM_CHQ_FALLA;
+    assert(fsm_autotest(r, T) == FSM_AUTOTEST_OK);
+    // Sin bateria leida, falla aunque todo lo demas ande.
+    for (int k = 0; k < FSM_N_CHEQUEOS; k++) r[k] = FSM_CHQ_OK;
+    r[FSM_CHQ_BATERIA] = FSM_CHQ_PENDIENTE;
+    assert(fsm_autotest(r, T) == FSM_AUTOTEST_FALLA);
+}
+
+static void test_arbitro(void)
+{
+    const fsm_origen_t J = FSM_ORIGEN_JOYSTICK, M = FSM_ORIGEN_MQTT;
+    fsm_arbitro_t a;
+    fsm_arbitro_init(&a);
+    assert(a.maneja == FSM_ORIGEN_INTERNO && !a.joy_activo);
+
+    // Fuera de RC no pasa ningun comando, salvo la parada.
+    for (int e = 0; e < FSM_N_ESTADOS; e++) {
+        if (e == FSM_RC) continue;
+        for (int act = 0; act < 2; act++) {
+            fsm_arbitro_init(&a);
+            assert(fsm_arbitrar(&a, (fsm_estado_t)e, J, false, act) ==
+                   FSM_ARB_DESCARTAR);
+            assert(fsm_arbitrar(&a, (fsm_estado_t)e, M, false, act) ==
+                   FSM_ARB_DESCARTAR);
+            assert(fsm_arbitrar(&a, (fsm_estado_t)e, M, true, act) ==
+                   FSM_ARB_APLICAR);
+            assert(fsm_arbitrar(&a, (fsm_estado_t)e, J, true, act) ==
+                   FSM_ARB_APLICAR);
+            assert(a.maneja == FSM_ORIGEN_INTERNO);
+        }
+    }
+
+    // En RC, MQTT solo.
+    fsm_arbitro_init(&a);
+    assert(fsm_arbitrar(&a, FSM_RC, M, false, false) == FSM_ARB_APLICAR);
+    assert(a.maneja == M);
+    // El joystick en reposo no le gana a MQTT ni manda ceros.
+    assert(fsm_arbitrar(&a, FSM_RC, J, false, false) == FSM_ARB_DESCARTAR);
+    assert(fsm_arbitrar(&a, FSM_RC, M, false, false) == FSM_ARB_APLICAR);
+    // Un stick movido le gana a MQTT.
+    assert(fsm_arbitrar(&a, FSM_RC, J, false, true) == FSM_ARB_APLICAR);
+    assert(a.maneja == J);
+    assert(fsm_arbitrar(&a, FSM_RC, M, false, false) == FSM_ARB_DESCARTAR);
+    assert(fsm_arbitrar(&a, FSM_RC, J, false, true) == FSM_ARB_APLICAR);
+    // Al soltar: frena una vez y MQTT vuelve a mandar.
+    assert(fsm_arbitrar(&a, FSM_RC, J, false, false) == FSM_ARB_FRENAR);
+    assert(a.maneja == FSM_ORIGEN_INTERNO && !a.joy_activo);
+    assert(fsm_arbitrar(&a, FSM_RC, J, false, false) == FSM_ARB_DESCARTAR);
+    assert(fsm_arbitrar(&a, FSM_RC, M, false, false) == FSM_ARB_APLICAR);
+    // La parada de MQTT pasa aunque maneje el joystick, y olvida quien
+    // manejaba.
+    assert(fsm_arbitrar(&a, FSM_RC, J, false, true) == FSM_ARB_APLICAR);
+    assert(fsm_arbitrar(&a, FSM_RC, M, true, false) == FSM_ARB_APLICAR);
+    assert(a.maneja == FSM_ORIGEN_INTERNO && !a.joy_activo);
+    // Un origen interno no maneja por aca.
+    assert(fsm_arbitrar(&a, FSM_RC, FSM_ORIGEN_INTERNO, false, true) ==
+           FSM_ARB_DESCARTAR);
+
+    // Enlaces: frena solo si se perdio el que manejaba.
+    fsm_arbitro_init(&a);
+    fsm_arbitrar(&a, FSM_RC, M, false, false);
+    assert(fsm_arbitro_enlace_perdido(&a, FSM_RC, J) == FSM_ARB_DESCARTAR);
+    assert(a.maneja == M);
+    assert(fsm_arbitro_enlace_perdido(&a, FSM_RC, M) == FSM_ARB_FRENAR);
+    assert(a.maneja == FSM_ORIGEN_INTERNO);
+    assert(fsm_arbitro_enlace_perdido(&a, FSM_RC, M) == FSM_ARB_DESCARTAR);
+
+    fsm_arbitrar(&a, FSM_RC, J, false, true);
+    assert(fsm_arbitro_enlace_perdido(&a, FSM_RC, M) == FSM_ARB_DESCARTAR);
+    assert(fsm_arbitro_enlace_perdido(&a, FSM_RC, J) == FSM_ARB_FRENAR);
+    assert(!a.joy_activo);
+    // Sin el joystick, MQTT manda.
+    assert(fsm_arbitrar(&a, FSM_RC, M, false, false) == FSM_ARB_APLICAR);
+    assert(fsm_arbitro_enlace_perdido(&a, FSM_RC, FSM_ORIGEN_INTERNO) ==
+           FSM_ARB_DESCARTAR);
+
+    // Fuera de RC, perder un enlace no frena (ya frenaron al salir de RC, y
+    // en AUTO maneja el navegador).
+    fsm_arbitrar(&a, FSM_RC, J, false, true);
+    assert(fsm_arbitro_enlace_perdido(&a, FSM_AUTO, J) == FSM_ARB_DESCARTAR);
+    assert(a.maneja == FSM_ORIGEN_INTERNO);
+
+    // Olvidar: despues de salir de RC y volver, nadie maneja.
+    fsm_arbitrar(&a, FSM_RC, J, false, true);
+    fsm_arbitro_olvidar(&a);
+    assert(a.maneja == FSM_ORIGEN_INTERNO && !a.joy_activo);
+    assert(fsm_arbitrar(&a, FSM_RC, J, false, false) == FSM_ARB_DESCARTAR);
+    assert(fsm_arbitrar(&a, FSM_RC, M, false, false) == FSM_ARB_APLICAR);
 }
 
 static void test_varios(void)
@@ -776,6 +864,7 @@ int main(void)
     test_registro();
     test_flancos();
     test_autotest();
+    test_arbitro();
     test_varios();
     printf("fsm_logic: OK\n");
     return 0;

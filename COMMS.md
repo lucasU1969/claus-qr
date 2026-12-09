@@ -38,7 +38,12 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 - Se rechaza el mensaje entero si el JSON es invalido, un valor no es numero,
   hay `rpm_x` y `duty_x` para el mismo motor o no hay ninguna clave conocida.
 - Los mensajes retenidos se ignoran. No publicar con `-r`.
-- Si se cae la conexion con el broker, los motores se detienen.
+- **Solo se aplican en modo `RC`** (`{"orden":"rc"}` en `barco/fsm/cmd`); en
+  cualquier otro estado se descartan, salvo `{"stop":true}`, que vale
+  siempre. En `RC`, si el joystick tiene un stick movido, gana el joystick.
+  `motores.sh` y `ensayo.py` piden `RC` solos al arrancar.
+- Si se cae la conexion con el broker y MQTT era el que manejaba, los
+  motores se detienen. Si manejaba el joystick, sigue.
 
 ## `barco/motor/state`
 

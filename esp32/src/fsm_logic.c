@@ -245,8 +245,7 @@ unsigned fsm_flancos(const fsm_condiciones_t *antes,
 
 bool fsm_chequeo_critico(fsm_chequeo_t c)
 {
-    return c == FSM_CHQ_BATERIA || c == FSM_CHQ_ENCODER_A ||
-           c == FSM_CHQ_ENCODER_B;
+    return c == FSM_CHQ_BATERIA;
 }
 
 fsm_autotest_t fsm_autotest(const fsm_chq_res_t res[FSM_N_CHEQUEOS],
@@ -274,6 +273,57 @@ const char *fsm_chequeo_name(fsm_chequeo_t c)
         [FSM_CHQ_SONAR_FRENTE] = "sonar_frente",
     };
     return (unsigned)c < FSM_N_CHEQUEOS ? N[c] : "?";
+}
+
+void fsm_arbitro_init(fsm_arbitro_t *a)
+{
+    *a = (fsm_arbitro_t){ .maneja = FSM_ORIGEN_INTERNO, .joy_activo = false };
+}
+
+void fsm_arbitro_olvidar(fsm_arbitro_t *a)
+{
+    fsm_arbitro_init(a);
+}
+
+fsm_arb_t fsm_arbitrar(fsm_arbitro_t *a, fsm_estado_t estado,
+                       fsm_origen_t origen, bool es_stop, bool joy_activo)
+{
+    if (es_stop) {
+        // Frenar nunca es peligroso.
+        fsm_arbitro_init(a);
+        return FSM_ARB_APLICAR;
+    }
+    if (estado != FSM_RC) return FSM_ARB_DESCARTAR;
+
+    if (origen == FSM_ORIGEN_JOYSTICK) {
+        if (joy_activo) {
+            a->joy_activo = true;
+            a->maneja     = FSM_ORIGEN_JOYSTICK;
+            return FSM_ARB_APLICAR;
+        }
+        if (a->joy_activo) {
+            // Se soltaron los sticks: frenar y dejarle lugar a MQTT.
+            fsm_arbitro_init(a);
+            return FSM_ARB_FRENAR;
+        }
+        return FSM_ARB_DESCARTAR;
+    }
+    if (origen == FSM_ORIGEN_MQTT) {
+        if (a->joy_activo) return FSM_ARB_DESCARTAR;
+        a->maneja = FSM_ORIGEN_MQTT;
+        return FSM_ARB_APLICAR;
+    }
+    return FSM_ARB_DESCARTAR;
+}
+
+fsm_arb_t fsm_arbitro_enlace_perdido(fsm_arbitro_t *a, fsm_estado_t estado,
+                                     fsm_origen_t origen)
+{
+    if (origen == FSM_ORIGEN_INTERNO || a->maneja != origen) {
+        return FSM_ARB_DESCARTAR;
+    }
+    fsm_arbitro_init(a);
+    return estado == FSM_RC ? FSM_ARB_FRENAR : FSM_ARB_DESCARTAR;
 }
 
 fsm_motores_t fsm_motores(fsm_estado_t e)

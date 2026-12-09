@@ -9,7 +9,7 @@ estado actual.
 
 | Estado  | Que hace                                                   | Motores                     |
 |---------|------------------------------------------------------------|-----------------------------|
-| `INIT`  | Autotest al arrancar: buses I2C, encoders, bateria, IMU y sonares con datos frescos. | stop |
+| `INIT`  | Autotest al arrancar: bateria, encoders, IMU y sonares con datos frescos. | stop |
 | `IDLE`  | Listo, esperando una orden.                                | stop                        |
 | `RC`    | Manejo manual.                                             | joystick, o MQTT si el joystick esta en reposo |
 | `AUTO`  | Modo autonomo.                                             | navegador                   |
@@ -155,11 +155,14 @@ Una falla de sistema pisa cualquier otra causa, tambien en `ERROR` y en
 La parada de emergencia, en cambio, no actua en `ERROR` ni en `SAFE`, para no
 pisar la causa de una falla.
 
-**Autotest.** Solo son criticas las fallas que impiden manejar: encoders o
-bateria sin lectura. Un encoder deshabilitado en `config.h` no cuenta como
-falla. Una IMU o un sonar caidos no frenan el arranque: el barco pasa a
-`IDLE` con la falla marcada en el log y `puede_auto` queda bloqueado. Los
-motores no se pueden revisar sin moverlos, asi que no entran.
+**Autotest.** Solo es critica la bateria sin lectura: sin ella no se sabe si
+se puede manejar. El resto se informa en el log, pero no frena el arranque:
+
+- un encoder caido deja el lazo abierto, como en marcha (`motor_task` pasa
+  solo a la curva). Uno deshabilitado en `config.h` no cuenta como falla;
+- una IMU o un sonar caidos bloquean `AUTO` (por `puede_auto`).
+
+Los motores no se pueden revisar sin moverlos, asi que no entran.
 
 El autotest termina en cuanto todo da bien. Si algo falla o sigue sin datos,
 espera hasta `FSM_AUTOTEST_MS` (los encoders y la IMU se reintentan solos) y
@@ -183,15 +186,29 @@ enlace.
 ## Ordenes por MQTT y joystick
 
 `barco/fsm/cmd` acepta una orden por mensaje en cualquier estado (formato en
-`COMMS.md`). Los comandos de motor por `barco/motor/cmd` solo se aplican en
-`RC`; en cualquier otro estado se descartan.
+`COMMS.md`).
 
-En `RC`, el joystick tiene prioridad: si un stick esta fuera de la zona
-muerta, manda el joystick; si no, el ultimo `barco/motor/cmd` vigente; si
-ninguno, stop.
+**Arbitraje de los motores.** El joystick y `barco/motor/cmd` no llaman a
+`motor_task`: piden con `fsm_task_motor()`, y el arbitro (`fsm_arbitrar()`)
+decide con el estado:
 
-Mapeo propuesto del joystick. Mantiene lo que ya hace hoy (X arma, O
-desarma):
+- Fuera de `RC` se descarta todo, salvo la parada (`{"stop":true}`), que se
+  acepta siempre.
+- En `RC` manda el joystick mientras tenga un stick fuera de la zona muerta.
+  Si no, manda `barco/motor/cmd`. Cuando el joystick vuelve al reposo, se
+  frena una vez: si no, su ultimo comando seguiria hasta el timeout de los
+  motores. Despues, MQTT puede volver a mandar.
+- En cada transicion que cambia quien manda (`fsm_motores()`), la task frena
+  los motores. Lo hace con el mismo mutex que el arbitro, asi un comando que
+  llega justo en ese momento ya ve el estado nuevo.
+- Si se pierde el joystick o MQTT, se frena solo si era el que manejaba. El
+  otro puede seguir.
+
+Mientras no exista el navegador, en `AUTO` los motores quedan parados.
+
+**Joystick.** Cada boton manda su orden al apretarlo (flanco). Si se
+aprietan varios juntos, la parada va primero. La luz muestra el estado y el
+joystick vibra en cada cambio:
 
 | Boton    | Orden          |
 |----------|----------------|
@@ -201,6 +218,14 @@ desarma):
 | Triangulo| `ORDEN_AUTO`   |
 | R1       | `ORDEN_VOLVER` |
 | OPTIONS  | `ORDEN_RESET`  |
+
+| Estado          | Luz      |
+|-----------------|----------|
+| `INIT`          | blanca   |
+| `IDLE`          | azul     |
+| `RC`            | verde    |
+| `AUTO`          | violeta  |
+| `ERROR`, `SAFE` | roja     |
 
 Las ordenes propias del navegador (por ejemplo, largar) se definen junto con
 sus fases.
@@ -257,7 +282,8 @@ El estado actual (y si hay un pedido de volver) se publica retenido en
 - **`fsm_procesar()`** recibe todos los eventos de un tick, los aplica con
   la prioridad de arriba y devuelve las transiciones que hubo, para que la
   task las registre y las publique. `fsm_registro_*` es el buffer circular.
-- **`fsm_flancos()`** y **`fsm_autotest()`** tambien son logica pura: los
+- **`fsm_flancos()`**, **`fsm_autotest()`** y **`fsm_arbitrar()`** tambien
+  son logica pura: los
   flancos de las condiciones y la decision del autotest se prueban en la PC.
 - **`fsm_task.c`**: el adaptador. Corre a 50 Hz (prioridad 7, debajo del
   control de motores). En cada tick:
@@ -267,10 +293,8 @@ El estado actual (y si hay un pedido de volver) se publica retenido en
   3. saca las ordenes de la cola (`fsm_task_orden()`, que no bloquea);
   4. agrega los eventos de flanco y el `TICK`;
   5. llama a `fsm_procesar()`, guarda las transiciones en el registro, las
-     loguea y las publica, y avisa las ordenes ignoradas.
-
-  Por ahora la task decide y publica, pero todavia no aplica las salidas:
-  los motores los siguen comandando el joystick y `barco/motor/cmd`.
+     loguea y las publica, y avisa las ordenes ignoradas;
+  6. si cambio quien manda los motores, los frena.
 - Si la task de la FSM se cuelga, `motor_task` frena los motores solo por
   `CMD_TIMEOUT_MS`.
 

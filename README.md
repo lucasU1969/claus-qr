@@ -49,7 +49,7 @@ esp32/src/
   imu_monitor.c              IMU a 100 Hz, barco/imu/state
   estado_barco.c             foto de todos los sensores, con la edad de cada dato
   telemetria.c               barco/telemetria a 10 Hz
-  joy_logic.c                joystick -> duty: armado, mezcla (sin hardware)
+  joy_logic.c                joystick: botones -> ordenes, sticks -> duty (sin hardware)
   joystick.c                 joystick de PS4 por Bluetooth (Bluepad32)
   fsm_logic.c                maquina de estados: tabla y guardas (sin hardware)
   fsm_task.c                 maquina de estados a 50 Hz: eventos, autotest, barco/fsm/*
@@ -96,6 +96,10 @@ scripts/motores.sh duty 80 0                     # solo A, 80 % de duty
 mosquitto_pub -t barco/motor/cmd -m '{"stop":true}'
 ```
 
+Los comandos de motor solo se aplican en modo `RC` (ver `FSM.md`).
+`motores.sh` lo pide solo; a mano: `mosquitto_pub -t barco/fsm/cmd -m
+'{"orden":"rc"}'`. Si el barco quedo en `SAFE`, antes `{"orden":"reset"}`.
+
 ### Con joystick de PS4
 
 El joystick se conecta directo al ESP32 por Bluetooth (Bluepad32). Funciona 
@@ -103,19 +107,24 @@ aunque no haya WiFi ni broker: si `secrets.ini` no esta configurado, el
 ESP32 arranca solo con el joystick.
 
 1. Con el ESP32 encendido, mantener **PS + SHARE** hasta que la luz parpadee
-   rapido. Se conecta solo y la luz queda **roja** (desarmado). El
-   emparejamiento no se guarda: cada vez que se reinicia el ESP32 o se
-   desconecta el joystick hay que repetir PS + SHARE.
-2. Soltar los sticks y apretar **X**: vibra y la luz pasa a **verde** (armado).
+   rapido. Se conecta solo y la luz muestra el estado de la maquina de
+   estados: **azul** en `IDLE`. El emparejamiento no se guarda: cada vez que
+   se reinicia el ESP32 o se desconecta el joystick hay que repetir PS + SHARE.
+2. Soltar los sticks y apretar **X** (modo `RC`): vibra y la luz pasa a
+   **verde**.
 3. Stick izquierdo adelante/atras, stick derecho gira.
-4. **O** o **PS** frenan y desarman.
+4. **O** frena y vuelve a `IDLE`.
+5. **PS** es la parada de emergencia: luz **roja** (`SAFE`). Para salir,
+   **OPTIONS** (vuelve a `IDLE`).
+
+Triangulo pide el modo autonomo y R1 la vuelta a la base (ver `FSM.md`).
 
 Ajustes en `config.h` (seccion joystick): `JOY_DUTY_MIN` (duty con el que
 arrancan los motores, medirlo con `motores.sh duty`), `JOY_DUTY_MAX`,
 `JOY_MODE_TANK` (un stick por motor) y `JOY_SWAP_MOTORS` (si gira al reves).
 
-Se acepta un solo joystick. Mientras no haya ninguno conectado. No usar el 
-joystick y `motores.sh` a la vez: los dos mandan comandos y se pisan.
+Se acepta un solo joystick. Con un stick movido, el joystick le gana a
+`barco/motor/cmd` (`motores.sh`); al soltarlo, frena y MQTT vuelve a mandar.
 
 Con Bluetooth activo el WiFi usa power save, asi que la latencia de MQTT 
 sube un poco.

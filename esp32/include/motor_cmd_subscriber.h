@@ -1,6 +1,6 @@
-// Recibe TOPIC_MOTOR_CMD y TOPIC_MOTOR_TUNE y los pasa a motor_task, y
-// TOPIC_FSM_CMD y lo pasa a la maquina de estados. Detiene los motores si se
-// cae la conexion con el broker.
+// Recibe TOPIC_MOTOR_CMD (pasa por el arbitro de la maquina de estados),
+// TOPIC_MOTOR_TUNE (va a motor_task) y TOPIC_FSM_CMD (ordenes a la maquina de
+// estados). Si se cae el broker, frena solo si MQTT era el que manejaba.
 #pragma once
 
 // Llamar entre mqtt_link_init() y mqtt_link_start().

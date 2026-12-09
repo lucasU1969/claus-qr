@@ -1,13 +1,12 @@
-// Plataforma "custom" de Bluepad32: recibe los reportes del joystick y los
-// pasa a motor_task. Todos los callbacks corren en el loop de BTstack (la task
+// Plataforma "custom" de Bluepad32: los botones son ordenes para la maquina
+// de estados y los sticks son comandos de motor que pasan por el arbitro
+// (fsm_task_motor). Todos los callbacks corren en el loop de BTstack (la task
 // de app_main), asi que s_dev y s_joy no necesitan lock.
 
 #include "joystick.h"
 #include "joy_logic.h"
-#include "motor_task.h"
+#include "fsm_task.h"
 #include "config.h"
-
-#include <math.h>
 
 #include "freertos/FreeRTOS.h"
 #include <btstack_port_esp32.h>
@@ -25,9 +24,10 @@
 
 static const char *TAG = "joystick";
 
-static uni_hid_device_t *s_dev;   // el unico joystick aceptado
+static uni_hid_device_t *s_dev;          // el unico joystick aceptado
 static joy_state_t       s_joy;
-static bool              s_prev_arm;   // X en el reporte anterior
+static fsm_estado_t      s_estado_luz;   // el estado que muestra la luz
+static bool              s_luz_valida;
 
 // Copia para otras tasks (los callbacks corren en la de BTstack).
 static portMUX_TYPE      s_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -52,27 +52,40 @@ static uint32_t now_ms(void)
     return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
-// Rojo = desarmado, verde = armado.
-static void show_state(uni_hid_device_t *d)
+// La luz muestra el estado de la FSM; vibra en cada cambio.
+static void mostrar_estado(uni_hid_device_t *d)
 {
-    if (d && d->report_parser.set_lightbar_color) {
-        if (s_joy.armed) {
-            d->report_parser.set_lightbar_color(d, 0x00, 0xff, 0x00);
-        } else {
-            d->report_parser.set_lightbar_color(d, 0xff, 0x00, 0x00);
-        }
+    fsm_t f;
+    fsm_task_get(&f);
+    if (!d || (s_luz_valida && f.estado == s_estado_luz)) return;
+    s_estado_luz = f.estado;
+    s_luz_valida = true;
+
+    uint8_t r = 0, g = 0, b = 0;
+    switch (f.estado) {
+    case FSM_INIT:  r = 0xff; g = 0xff; b = 0xff; break;   // blanco
+    case FSM_IDLE:  b = 0xff; break;                       // azul
+    case FSM_RC:    g = 0xff; break;                       // verde
+    case FSM_AUTO:  r = 0x80; b = 0xff; break;             // violeta
+    default:        r = 0xff; break;                       // ERROR, SAFE
     }
-    if (d && d->report_parser.play_dual_rumble) {
+    if (d->report_parser.set_lightbar_color) {
+        d->report_parser.set_lightbar_color(d, r, g, b);
+    }
+    if (d->report_parser.play_dual_rumble) {
         d->report_parser.play_dual_rumble(d, 0, 120, 128, 0);
     }
 }
 
-static void run_action(joy_action_t act, const motor_cmd_t *cmd)
+static void mandar_ordenes(uint16_t botones)
 {
-    if (act == JOY_APPLY) {
-        motor_task_apply(cmd);
-    } else if (act == JOY_STOP) {
-        motor_task_stop_all();
+    fsm_ev_t ordenes[JOY_N_BOTONES];
+    unsigned n = joy_ordenes(&s_joy, botones, ordenes);
+    for (unsigned i = 0; i < n; i++) {
+        if (!fsm_task_orden(ordenes[i], FSM_ORIGEN_JOYSTICK)) {
+            ESP_LOGW(TAG, "cola de ordenes llena: %s descartada",
+                     fsm_ev_name(ordenes[i]));
+        }
     }
 }
 
@@ -117,9 +130,10 @@ static void on_device_disconnected(uni_hid_device_t *d)
     if (d != s_dev) return;
     s_dev = NULL;
     publicar(false, 0.0f);
-    run_action(joy_disconnect(&s_joy), NULL);
+    joy_init(&s_joy);
+    fsm_task_enlace_perdido(FSM_ORIGEN_JOYSTICK);
     uni_bt_del_keys_unsafe();
-    ESP_LOGW(TAG, "joystick desconectado -> motores detenidos");
+    ESP_LOGW(TAG, "joystick desconectado");
 }
 
 static uni_error_t on_device_ready(uni_hid_device_t *d)
@@ -131,8 +145,10 @@ static uni_error_t on_device_ready(uni_hid_device_t *d)
     s_dev = d;
     publicar(true, 0.0f);
     joy_init(&s_joy);
-    show_state(d);
-    ESP_LOGI(TAG, "listo (desarmado): X arma, O o PS frenan");
+    s_luz_valida = false;
+    mostrar_estado(d);
+    ESP_LOGI(TAG, "listo: X = RC, O = IDLE, PS = ESTOP, triangulo = AUTO, "
+                  "R1 = volver, OPTIONS = reset");
     return UNI_ERROR_SUCCESS;
 }
 
@@ -143,49 +159,50 @@ static void on_controller_data(uni_hid_device_t *d, uni_controller_t *ctl)
     if (now_ms() - last_log >= 500) {
         last_log = now_ms();
         ESP_LOGI(TAG, "datos: aceptado=%d clase=%d x=%ld y=%ld rx=%ld ry=%ld "
-                      "botones=0x%04x misc=0x%02x armado=%d",
+                      "botones=0x%04x misc=0x%02x",
                  d == s_dev, (int)ctl->klass,
                  (long)ctl->gamepad.axis_x, (long)ctl->gamepad.axis_y,
                  (long)ctl->gamepad.axis_rx, (long)ctl->gamepad.axis_ry,
-                 ctl->gamepad.buttons, ctl->gamepad.misc_buttons,
-                 s_joy.armed);
+                 ctl->gamepad.buttons, ctl->gamepad.misc_buttons);
     }
 #endif
     if (d != s_dev || ctl->klass != UNI_CONTROLLER_CLASS_GAMEPAD) return;
     const uni_gamepad_t *gp = &ctl->gamepad;
 
-    // En el DS4: A = cruz, B = circulo.
+    // En el DS4: A = cruz, B = circulo, Y = triangulo, START = OPTIONS.
+    uint16_t botones = 0;
+    if (gp->buttons & BUTTON_A)                botones |= JOY_BTN_X;
+    if (gp->buttons & BUTTON_B)                botones |= JOY_BTN_CIRCULO;
+    if (gp->buttons & BUTTON_Y)                botones |= JOY_BTN_TRIANG;
+    if (gp->buttons & BUTTON_SHOULDER_R)       botones |= JOY_BTN_R1;
+    if (gp->misc_buttons & MISC_BUTTON_SYSTEM) botones |= JOY_BTN_PS;
+    if (gp->misc_buttons & MISC_BUTTON_START)  botones |= JOY_BTN_OPTIONS;
+
     const joy_input_t in = {
-        .lx     =  axis(gp->axis_x),
-        .ly     = -axis(gp->axis_y),
-        .rx     =  axis(gp->axis_rx),
-        .ry     = -axis(gp->axis_ry),
-        .arm    = (gp->buttons & BUTTON_A) != 0,
-        .disarm = (gp->buttons & BUTTON_B) != 0 ||
-                  (gp->misc_buttons & MISC_BUTTON_SYSTEM) != 0,
+        .lx = axis(gp->axis_x), .ly = -axis(gp->axis_y),
+        .rx = axis(gp->axis_rx), .ry = -axis(gp->axis_ry),
+        .botones = botones,
     };
-    publicar(true, fmaxf(fmaxf(fabsf(in.lx), fabsf(in.ly)),
-                         fmaxf(fabsf(in.rx), fabsf(in.ry))));
+    publicar(true, joy_stick_max(&in));
+    mandar_ordenes(in.botones);
 
-    bool was_armed = s_joy.armed;
     motor_cmd_t cmd;
-    joy_action_t act = joy_update(&s_joy, &in, now_ms(), &cmd);
+    if (joy_comando(&s_joy, &in, now_ms(), &cmd)) {
+        bool aplicado = fsm_task_motor(FSM_ORIGEN_JOYSTICK, &cmd,
+                                       joy_activo(&in));
 #if JOY_DEBUG_LOG
-    static uint32_t last_cmd_log;
-    if (act == JOY_APPLY && now_ms() - last_cmd_log >= 500) {
-        last_cmd_log = now_ms();
-        ESP_LOGI(TAG, "comando: duty A=%.0f B=%.0f", cmd.value[0], cmd.value[1]);
-    }
+        static uint32_t last_cmd_log;
+        if (aplicado && now_ms() - last_cmd_log >= 500) {
+            last_cmd_log = now_ms();
+            ESP_LOGI(TAG, "comando: duty A=%.0f B=%.0f", cmd.value[0],
+                     cmd.value[1]);
+        }
+#else
+        (void)aplicado;
 #endif
-    run_action(act, &cmd);
-
-    if (s_joy.armed != was_armed) {
-        ESP_LOGI(TAG, "%s", s_joy.armed ? "ARMADO" : "desarmado -> motores detenidos");
-        show_state(d);
-    } else if (!s_joy.armed && in.arm && !s_prev_arm) {
-        ESP_LOGW(TAG, "para armar, soltar los sticks (centrados)");
     }
-    s_prev_arm = in.arm;
+
+    mostrar_estado(d);
 }
 
 static const uni_property_t *get_property(uni_property_idx_t idx)
@@ -194,16 +211,15 @@ static const uni_property_t *get_property(uni_property_idx_t idx)
     return NULL;
 }
 
+// Bluepad32 puede entregar el boton PS como evento aparte, sin pasarlo en
+// misc_buttons.
 static void on_oob_event(uni_platform_oob_event_t event, void *data)
 {
     if (event != UNI_PLATFORM_OOB_GAMEPAD_SYSTEM_BUTTON || data != s_dev) {
         return;
     }
-    bool was_armed = s_joy.armed;
-    run_action(joy_disconnect(&s_joy), NULL);
-    if (was_armed) {
-        ESP_LOGI(TAG, "PS -> desarmado, motores detenidos");
-        show_state(s_dev);
+    if (!fsm_task_orden(FSM_EV_ORDEN_ESTOP, FSM_ORIGEN_JOYSTICK)) {
+        ESP_LOGW(TAG, "cola de ordenes llena: ESTOP descartada");
     }
 }
 

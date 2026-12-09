@@ -2,12 +2,13 @@
 // eventos (ordenes de la cola, flancos de las condiciones del barco, autotest
 // y TICK), los pasa por fsm_logic, registra y publica las transiciones.
 //
-// Por ahora solo decide y publica: los motores los siguen comandando el
-// joystick y barco/motor/cmd directamente.
+// Tambien es la puerta de los motores: el joystick y barco/motor/cmd piden con
+// fsm_task_motor() y el arbitro (fsm_arbitrar) decide con el estado.
 #pragma once
 
 #include <stdbool.h>
 #include "fsm_logic.h"
+#include "motor_cmd.h"
 
 // Lanza la task. Despues de los modulos que lee (motores, sensores,
 // mqtt_link).
@@ -20,6 +21,15 @@ bool fsm_task_orden(fsm_ev_t orden, fsm_origen_t origen);
 // Pide publicar el registro de transiciones en TOPIC_FSM_REGISTRO. Lo hace
 // la task en el proximo tick. No bloquea.
 void fsm_task_pedir_registro(void);
+
+// Un comando de motor del joystick o de MQTT. joy_activo: con origen
+// JOYSTICK, algun stick fuera de la zona muerta. Lo aplica, lo descarta o
+// frena segun el estado (ver fsm_arbitrar). Devuelve si se aplico.
+bool fsm_task_motor(fsm_origen_t origen, const motor_cmd_t *cmd,
+                    bool joy_activo);
+
+// Se perdio el joystick o MQTT: frena si era el que manejaba en RC.
+void fsm_task_enlace_perdido(fsm_origen_t origen);
 
 // Copia el estado actual de la FSM. Thread-safe.
 void fsm_task_get(fsm_t *out);
