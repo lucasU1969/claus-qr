@@ -13,7 +13,8 @@
 //   laptop <--MQTT barco/fsm/estado---  ESP32 (maquina de estados, retenido)
 //   laptop <--MQTT barco/fsm/evento---  ESP32 (cada transicion)
 //   laptop <--MQTT barco/fsm/registro-  ESP32 (ultimas transiciones, a pedido)
-//   joystick PS4 --Bluetooth-->         ESP32 (mismos comandos, en duty)
+//   joystick PS4 --Bluetooth-->         ESP32 (ordenes y comandos, en duty)
+//   laptop <--MQTT barco/conexion-----  ESP32 (retenido; last will si se cae)
 //
 // El setpoint en RPM se convierte a duty con la curva calibrada de cada motor
 // (motor_calibration.h). Con MOTOR_CLOSED_LOOP, un PI por motor corrige ese
@@ -64,6 +65,8 @@ void app_main(void)
     // Al final: lee a todos los anteriores. El autotest les da tiempo a
     // arrancar.
     fsm_task_start();
+    joystick_start();
 
-    joystick_run();
+    // Todo corre en sus tasks: app_main termina y libera su stack.
+    ESP_LOGI(TAG, "arranque completo");
 }

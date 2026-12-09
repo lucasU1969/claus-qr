@@ -31,7 +31,8 @@ esp32/src/
   motor_driver.c             GPIO + PWM (LEDC)
   motor_task.c               task de control a 100 Hz
   speed_ctrl.c               PI de velocidad y cuando cerrar el lazo (sin hardware)
-  wifi_only.c, mqtt_link.c   conectividad
+  wifi_only.c, mqtt_link.c   conectividad: reconexion con backoff, last will
+  backoff.c                  espera exponencial entre reintentos (sin hardware)
   motor_cmd_subscriber.c     barco/motor/cmd
   motor_state_publisher.c    barco/motor/state a 10 Hz
   motor_log_publisher.c      barco/motor/log: el lazo a 100 Hz, a pedido
@@ -50,7 +51,7 @@ esp32/src/
   estado_barco.c             foto de todos los sensores, con la edad de cada dato
   telemetria.c               barco/telemetria a 10 Hz
   joy_logic.c                joystick: botones -> ordenes, sticks -> duty (sin hardware)
-  joystick.c                 joystick de PS4 por Bluetooth (Bluepad32)
+  joystick.c                 joystick de PS4 por Bluetooth (Bluepad32, task propia)
   fsm_logic.c                maquina de estados: tabla y guardas (sin hardware)
   fsm_task.c                 maquina de estados a 50 Hz: eventos, autotest, barco/fsm/*
 scripts/instalar_bluepad32.sh  baja Bluepad32 a esp32/components/

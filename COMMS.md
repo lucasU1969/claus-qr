@@ -16,6 +16,7 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 | `barco/fsm/estado`  | ESP32 -> laptop | 0   | Estado de la FSM, retenido. |
 | `barco/fsm/evento`  | ESP32 -> laptop | 0   | Cada transicion de la FSM. |
 | `barco/fsm/registro`| ESP32 -> laptop | 0   | Ultimas 16 transiciones, a pedido. |
+| `barco/conexion`    | ESP32 -> laptop | 1   | Conectado o no, retenido (last will). |
 
 ## `barco/motor/cmd`
 
@@ -304,3 +305,22 @@ cayo el WiFi).
 | `t_ms`         | Cuando se publico.                                          |
 | `total`        | Transiciones desde el arranque. Si es mayor que 16, las primeras ya no estan. |
 | `transiciones` | Cada una con las claves de `barco/fsm/evento`.              |
+
+## `barco/conexion`
+
+Si el barco esta conectado al broker. Retenido y con QoS 1: quien se suscribe
+recibe enseguida el ultimo valor.
+
+```json
+{"conectado":true}
+{"conectado":false}
+```
+
+- `true` lo publica el barco cada vez que se conecta.
+- `false` es el last will: lo publica el broker si no sabe nada del barco en
+  1.5 veces el keepalive (`MQTT_KEEPALIVE_S`, 5 s, o sea ~7.5 s). Pasa si se
+  apaga, se reinicia o pierde el WiFi.
+- Mientras diga `false`, el retenido de `barco/fsm/estado` es viejo.
+
+Si se cae, el barco reintenta con backoff exponencial (de 1 s hasta 10 s) y
+enseguida cuando vuelve el WiFi.

@@ -1,5 +1,11 @@
 // Propietario unico del cliente MQTT (como en la practica 11), y nombres de
-// los topics. Orden: mqtt_link_init -> registrar handlers -> mqtt_link_start.
+// los topics. Orden: wifi_only_start -> mqtt_link_init -> registrar
+// handlers -> mqtt_link_start.
+//
+// Se reconecta solo, con backoff exponencial (MQTT_BACKOFF_*), y enseguida
+// cuando vuelve el WiFi. Al conectar publica {"conectado":true} retenido en
+// TOPIC_CONEXION; si el barco desaparece, el broker publica el last will
+// {"conectado":false}.
 #pragma once
 
 #include "mqtt_client.h"
@@ -21,6 +27,7 @@
 #define TOPIC_FSM_ESTADO   TOPIC_PREFIX "/fsm/estado"
 #define TOPIC_FSM_EVENTO   TOPIC_PREFIX "/fsm/evento"
 #define TOPIC_FSM_REGISTRO TOPIC_PREFIX "/fsm/registro"
+#define TOPIC_CONEXION     TOPIC_PREFIX "/conexion"
 
 #include <stdbool.h>
 

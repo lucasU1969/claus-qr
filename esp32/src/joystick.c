@@ -1,14 +1,17 @@
 // Plataforma "custom" de Bluepad32: los botones son ordenes para la maquina
 // de estados y los sticks son comandos de motor que pasan por el arbitro
 // (fsm_task_motor). Todos los callbacks corren en el loop de BTstack (la task
-// de app_main), asi que s_dev y s_joy no necesitan lock.
+// de Bluetooth), asi que s_dev y s_joy no necesitan lock.
 
 #include "joystick.h"
 #include "joy_logic.h"
 #include "fsm_task.h"
 #include "config.h"
 
+#include <stdlib.h>
+
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include <btstack_port_esp32.h>
 #include <btstack_run_loop.h>
 #include <btstack_stdio_esp32.h>
@@ -236,13 +239,30 @@ static struct uni_platform s_platform = {
     .get_property           = get_property,
 };
 
-void joystick_run(void)
+// Como cuando corria en app_main: mismo stack, prioridad y nucleo (el del
+// controlador Bluetooth). BTstack tiene que inicializarse en la misma task
+// que corre su loop: guarda cual es para despertarla.
+#define BT_TASK_PRIO     1
+#define BT_TASK_CORE     0
+#define BT_STACK_BYTES   8192
+
+static void bt_task(void *arg)
 {
+    (void)arg;
 #if defined(CONFIG_ESP_CONSOLE_UART) && !defined(CONFIG_BLUEPAD32_USB_CONSOLE_ENABLE)
     btstack_stdio_init();
 #endif
     btstack_init();
     uni_platform_set_custom(&s_platform);
     uni_init(0, NULL);
-    btstack_run_loop_execute();
+    btstack_run_loop_execute();     // no vuelve
+    vTaskDelete(NULL);
+}
+
+void joystick_start(void)
+{
+    if (xTaskCreatePinnedToCore(bt_task, "bt", BT_STACK_BYTES, NULL,
+                                BT_TASK_PRIO, NULL, BT_TASK_CORE) != pdPASS) {
+        abort();
+    }
 }

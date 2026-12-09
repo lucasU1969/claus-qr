@@ -183,6 +183,13 @@ muerto o una task colgada en marcha queda para despues.
 En `AUTO` el barco solo vuelve por su cuenta con bateria baja o sin ningun
 enlace.
 
+El WiFi y el broker se reconectan solos, con backoff exponencial
+(`WIFI_BACKOFF_*`, `MQTT_BACKOFF_*` en `config.h`). Que se cayo el broker se
+nota recien cuando falla el keepalive (`MQTT_KEEPALIVE_S`, 5 s): hasta ahi
+el enlace MQTT cuenta como vivo. Del lado de la laptop, `barco/conexion`
+pasa a `{"conectado":false}` (last will) si el broker deja de saber del
+barco.
+
 ## Ordenes por MQTT y joystick
 
 `barco/fsm/cmd` acepta una orden por mensaje en cualquier estado (formato en

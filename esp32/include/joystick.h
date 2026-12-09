@@ -3,8 +3,8 @@
 
 #include <stdbool.h>
 
-// Inicializa Bluetooth y corre el loop de BTstack.
-void joystick_run(void);
+// Lanza la task de Bluetooth: inicializa BTstack y corre su loop. No bloquea.
+void joystick_start(void);
 
 typedef struct {
     bool  conectado;    // hay un joystick aceptado

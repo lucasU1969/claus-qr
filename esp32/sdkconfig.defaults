@@ -6,7 +6,8 @@ CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 
 # ---- Bluetooth: joystick de PS4 con Bluepad32 (ver scripts/instalar_bluepad32.sh)
-# app_main termina corriendo el loop de BTstack: por eso el stack de 8 KB.
+# BTstack corre en su propia task (joystick.c, 8 KB). app_main solo arranca
+# todo y termina.
 # Bluedroid no se usa: BTstack habla directo con el controlador.
 CONFIG_BT_ENABLED=y
 CONFIG_BT_CONTROLLER_ONLY=y

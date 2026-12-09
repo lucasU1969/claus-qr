@@ -25,6 +25,20 @@
 // Sin comando nuevo durante este tiempo, el motor se detiene.
 #define CMD_TIMEOUT_MS         1000
 
+// ---- Red ----
+
+// Reconexion del WiFi y del broker: la espera arranca en el minimo y se
+// duplica en cada intento fallido, hasta el maximo (+-25 % al azar).
+#define WIFI_BACKOFF_MIN_MS    500
+#define WIFI_BACKOFF_MAX_MS    10000
+#define MQTT_BACKOFF_MIN_MS    1000
+#define MQTT_BACKOFF_MAX_MS    10000
+
+// Keepalive con el broker (s). Si no sabe nada del barco en 1.5 veces esto,
+// publica el last will en barco/conexion. El cliente manda un ping cada la
+// mitad.
+#define MQTT_KEEPALIVE_S       5
+
 // Periodo de publicacion del estado por MQTT.
 #define STATE_PERIOD_MS        100
 
