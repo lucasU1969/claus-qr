@@ -162,6 +162,63 @@ void fsm_registro_agregar(fsm_registro_t *r, const fsm_transicion_t *tr);
 // i = 0 es la mas vieja que queda; NULL si i >= r->n.
 const fsm_transicion_t *fsm_registro_leer(const fsm_registro_t *r, unsigned i);
 
+// ---- Eventos por flanco ----
+//
+// Las condiciones que la task saca del barco en cada tick. fsm_flancos()
+// compara con las del tick anterior y arma los eventos de las que aparecen.
+typedef struct {
+    bool        enlace;         // joystick o MQTT conectado
+    bool        sensores_auto;  // IMU, sonar izquierdo y delantero frescos
+    bat_level_t bat;
+    bool        stick_fuera;    // algun stick pasa FSM_OVERRIDE_UMBRAL
+} fsm_condiciones_t;
+
+#define FSM_MAX_FLANCOS  4
+
+// Escribe en out[] los eventos y devuelve cuantos:
+//   enlace true -> false              ENLACES_PERDIDOS
+//   sensores_auto true -> false       FALLA_SENSOR
+//   bat pasa a BAT_LOW                BAT_BAJA
+//   bat pasa a BAT_CRITICAL           BAT_CRITICA
+//   stick_fuera false -> true         OVERRIDE (origen joystick)
+unsigned fsm_flancos(const fsm_condiciones_t *antes,
+                     const fsm_condiciones_t *ahora,
+                     fsm_evento_t out[FSM_MAX_FLANCOS]);
+
+// ---- Autotest ----
+//
+// Lo que se revisa al arrancar. Los criticos (bateria y encoders) impiden
+// manejar: si fallan, ERROR(SISTEMA). Los demas solo bloquean AUTO.
+typedef enum {
+    FSM_CHQ_BATERIA = 0,
+    FSM_CHQ_ENCODER_A,
+    FSM_CHQ_ENCODER_B,
+    FSM_CHQ_IMU,
+    FSM_CHQ_SONAR_IZQ,
+    FSM_CHQ_SONAR_FRENTE,
+    FSM_N_CHEQUEOS,
+} fsm_chequeo_t;
+
+typedef enum {
+    FSM_CHQ_PENDIENTE = 0,      // todavia no hay datos
+    FSM_CHQ_OK,
+    FSM_CHQ_FALLA,
+} fsm_chq_res_t;
+
+typedef enum {
+    FSM_AUTOTEST_PENDIENTE = 0,
+    FSM_AUTOTEST_OK,
+    FSM_AUTOTEST_FALLA,
+} fsm_autotest_t;
+
+// Termina en cuanto todo da OK. Si algo falla o sigue pendiente, espera hasta
+// FSM_AUTOTEST_MS (los encoders y la IMU se reintentan solos) y ahi decide:
+// FALLA si algun critico no dio OK, si no OK.
+fsm_autotest_t fsm_autotest(const fsm_chq_res_t res[FSM_N_CHEQUEOS],
+                            uint32_t transcurrido_ms);
+bool fsm_chequeo_critico(fsm_chequeo_t c);
+const char *fsm_chequeo_name(fsm_chequeo_t c);
+
 fsm_motores_t fsm_motores(fsm_estado_t e);
 
 // Guardas, publicas para que la task y los tests las consulten.

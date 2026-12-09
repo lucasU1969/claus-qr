@@ -605,6 +605,137 @@ static void test_registro(void)
     assert(fsm_registro_leer(&r, 1)->hacia == FSM_IDLE);
 }
 
+static bool tiene(const fsm_evento_t *evs, unsigned n, fsm_ev_t tipo,
+                  fsm_origen_t origen)
+{
+    unsigned veces = 0;
+    for (unsigned i = 0; i < n; i++) {
+        if (evs[i].tipo == tipo) { veces++; assert(evs[i].origen == origen); }
+    }
+    assert(veces <= 1);
+    return veces == 1;
+}
+
+static void test_flancos(void)
+{
+    fsm_evento_t out[FSM_MAX_FLANCOS];
+    const fsm_condiciones_t bien = { .enlace = true, .sensores_auto = true,
+                                     .bat = BAT_OK, .stick_fuera = false };
+    fsm_condiciones_t a, b;
+
+    // Sin cambios, nada; tampoco si una condicion sigue mal.
+    assert(fsm_flancos(&bien, &bien, out) == 0);
+    a = (fsm_condiciones_t){ .bat = BAT_CRITICAL, .stick_fuera = true };
+    assert(fsm_flancos(&a, &a, out) == 0);
+
+    // Cada condicion por separado, en las dos direcciones.
+    b = bien; b.enlace = false;
+    assert(fsm_flancos(&bien, &b, out) == 1);
+    assert(tiene(out, 1, FSM_EV_ENLACES_PERDIDOS, FSM_ORIGEN_INTERNO));
+    assert(fsm_flancos(&b, &bien, out) == 0);
+
+    b = bien; b.sensores_auto = false;
+    assert(fsm_flancos(&bien, &b, out) == 1);
+    assert(tiene(out, 1, FSM_EV_FALLA_SENSOR, FSM_ORIGEN_INTERNO));
+    assert(fsm_flancos(&b, &bien, out) == 0);
+
+    b = bien; b.stick_fuera = true;
+    assert(fsm_flancos(&bien, &b, out) == 1);
+    assert(tiene(out, 1, FSM_EV_OVERRIDE, FSM_ORIGEN_JOYSTICK));
+    assert(fsm_flancos(&b, &bien, out) == 0);
+
+    // Bateria: todos los pares de niveles.
+    for (int x = 0; x <= BAT_ABSENT; x++) {
+        for (int y = 0; y <= BAT_ABSENT; y++) {
+            a = bien; a.bat = (bat_level_t)x;
+            b = bien; b.bat = (bat_level_t)y;
+            unsigned n = fsm_flancos(&a, &b, out);
+            bool baja = x != y && y == BAT_LOW;
+            bool critica = x != y && y == BAT_CRITICAL;
+            assert(n == (unsigned)(baja + critica));
+            assert(tiene(out, n, FSM_EV_BAT_BAJA, FSM_ORIGEN_INTERNO) == baja);
+            assert(tiene(out, n, FSM_EV_BAT_CRITICA, FSM_ORIGEN_INTERNO) ==
+                   critica);
+        }
+    }
+
+    // Todo junto: entran los cuatro.
+    b = (fsm_condiciones_t){ .enlace = false, .sensores_auto = false,
+                             .bat = BAT_CRITICAL, .stick_fuera = true };
+    assert(fsm_flancos(&bien, &b, out) == FSM_MAX_FLANCOS);
+
+    // Con la FSM: bateria critica que se recupera y vuelve a caer dispara
+    // otra vez; mientras sigue critica, no.
+    const fsm_entradas_t ok = todo_ok();
+    fsm_transicion_t tr[FSM_MAX_TR_TICK];
+    fsm_t f;
+    llevar_a(&f, FSM_RC);
+    a = bien; b = bien; b.bat = BAT_CRITICAL;
+    unsigned n = fsm_flancos(&a, &b, out);
+    assert(fsm_procesar(&f, out, n, &ok, 1, tr) == 1 && f.estado == FSM_ERROR);
+    fsm_evento_t t = { FSM_EV_TICK, FSM_ORIGEN_INTERNO };
+    fsm_procesar(&f, &t, 1, &ok, 2, tr);
+    t = (fsm_evento_t){ FSM_EV_ORDEN_RESET, FSM_ORIGEN_JOYSTICK };
+    fsm_procesar(&f, &t, 1, &ok, 3, tr);
+    t = (fsm_evento_t){ FSM_EV_ORDEN_RC, FSM_ORIGEN_JOYSTICK };
+    fsm_procesar(&f, &t, 1, &ok, 4, tr);
+    assert(f.estado == FSM_RC);
+    assert(fsm_flancos(&b, &b, out) == 0);          // sigue critica: nada
+    a = b; b.bat = BAT_LOW;                          // se recupera un poco
+    n = fsm_flancos(&a, &b, out);
+    assert(fsm_procesar(&f, out, n, &ok, 5, tr) == 0 && f.estado == FSM_RC);
+    a = b; b.bat = BAT_CRITICAL;                     // y vuelve a caer
+    n = fsm_flancos(&a, &b, out);
+    assert(fsm_procesar(&f, out, n, &ok, 6, tr) == 1 && f.estado == FSM_ERROR);
+}
+
+static void test_autotest(void)
+{
+    fsm_chq_res_t r[FSM_N_CHEQUEOS];
+    const uint32_t T = FSM_AUTOTEST_MS;
+
+    // Todo bien: termina enseguida.
+    for (int c = 0; c < FSM_N_CHEQUEOS; c++) r[c] = FSM_CHQ_OK;
+    assert(fsm_autotest(r, 0) == FSM_AUTOTEST_OK);
+    assert(fsm_autotest(r, 10 * T) == FSM_AUTOTEST_OK);
+
+    // Todo pendiente: espera, y al final falla (los criticos no dieron OK).
+    for (int c = 0; c < FSM_N_CHEQUEOS; c++) r[c] = FSM_CHQ_PENDIENTE;
+    assert(fsm_autotest(r, T - 1) == FSM_AUTOTEST_PENDIENTE);
+    assert(fsm_autotest(r, T) == FSM_AUTOTEST_FALLA);
+
+    // Un chequeo distinto de OK por vez, en sus dos variantes.
+    int criticos = 0;
+    for (int c = 0; c < FSM_N_CHEQUEOS; c++) {
+        bool crit = fsm_chequeo_critico((fsm_chequeo_t)c);
+        criticos += crit;
+        for (int v = FSM_CHQ_PENDIENTE; v <= FSM_CHQ_FALLA; v += 2) {
+            for (int k = 0; k < FSM_N_CHEQUEOS; k++) r[k] = FSM_CHQ_OK;
+            r[c] = (fsm_chq_res_t)v;
+            // Antes del tiempo, espera: puede recuperarse.
+            assert(fsm_autotest(r, 0) == FSM_AUTOTEST_PENDIENTE);
+            assert(fsm_autotest(r, T - 1) == FSM_AUTOTEST_PENDIENTE);
+            // Al final, solo un critico frena el arranque.
+            assert(fsm_autotest(r, T) ==
+                   (crit ? FSM_AUTOTEST_FALLA : FSM_AUTOTEST_OK));
+            // Si se recupera antes del tiempo, termina bien en ese momento.
+            r[c] = FSM_CHQ_OK;
+            assert(fsm_autotest(r, T / 2) == FSM_AUTOTEST_OK);
+        }
+        assert(strcmp(fsm_chequeo_name((fsm_chequeo_t)c), "?") != 0);
+    }
+    assert(criticos == 3);
+    assert(fsm_chequeo_critico(FSM_CHQ_BATERIA));
+    assert(fsm_chequeo_critico(FSM_CHQ_ENCODER_A));
+    assert(fsm_chequeo_critico(FSM_CHQ_ENCODER_B));
+    assert(strcmp(fsm_chequeo_name(FSM_N_CHEQUEOS), "?") == 0);
+
+    // Sin IMU ni sonares: arranca igual, pero no puede entrar a AUTO.
+    for (int k = 0; k < FSM_N_CHEQUEOS; k++) r[k] = FSM_CHQ_OK;
+    r[FSM_CHQ_IMU] = r[FSM_CHQ_SONAR_IZQ] = FSM_CHQ_FALLA;
+    assert(fsm_autotest(r, T) == FSM_AUTOTEST_OK);
+}
+
 static void test_varios(void)
 {
     assert(fsm_motores(FSM_INIT) == FSM_MOTORES_STOP);
@@ -643,6 +774,8 @@ int main(void)
     test_exhaustivo();
     test_prioridad();
     test_registro();
+    test_flancos();
+    test_autotest();
     test_varios();
     printf("fsm_logic: OK\n");
     return 0;

@@ -219,6 +219,63 @@ const fsm_transicion_t *fsm_registro_leer(const fsm_registro_t *r, unsigned i)
     return &r->buf[(r->inicio + i) % FSM_LOG_TRANSICIONES];
 }
 
+unsigned fsm_flancos(const fsm_condiciones_t *antes,
+                     const fsm_condiciones_t *ahora,
+                     fsm_evento_t out[FSM_MAX_FLANCOS])
+{
+    unsigned n = 0;
+    if (antes->enlace && !ahora->enlace) {
+        out[n++] = (fsm_evento_t){ FSM_EV_ENLACES_PERDIDOS, FSM_ORIGEN_INTERNO };
+    }
+    if (antes->sensores_auto && !ahora->sensores_auto) {
+        out[n++] = (fsm_evento_t){ FSM_EV_FALLA_SENSOR, FSM_ORIGEN_INTERNO };
+    }
+    if (antes->bat != ahora->bat) {
+        if (ahora->bat == BAT_LOW) {
+            out[n++] = (fsm_evento_t){ FSM_EV_BAT_BAJA, FSM_ORIGEN_INTERNO };
+        } else if (ahora->bat == BAT_CRITICAL) {
+            out[n++] = (fsm_evento_t){ FSM_EV_BAT_CRITICA, FSM_ORIGEN_INTERNO };
+        }
+    }
+    if (!antes->stick_fuera && ahora->stick_fuera) {
+        out[n++] = (fsm_evento_t){ FSM_EV_OVERRIDE, FSM_ORIGEN_JOYSTICK };
+    }
+    return n;
+}
+
+bool fsm_chequeo_critico(fsm_chequeo_t c)
+{
+    return c == FSM_CHQ_BATERIA || c == FSM_CHQ_ENCODER_A ||
+           c == FSM_CHQ_ENCODER_B;
+}
+
+fsm_autotest_t fsm_autotest(const fsm_chq_res_t res[FSM_N_CHEQUEOS],
+                            uint32_t transcurrido_ms)
+{
+    bool todo_ok = true, critico_mal = false;
+    for (int c = 0; c < FSM_N_CHEQUEOS; c++) {
+        if (res[c] == FSM_CHQ_OK) continue;
+        todo_ok = false;
+        if (fsm_chequeo_critico((fsm_chequeo_t)c)) critico_mal = true;
+    }
+    if (todo_ok) return FSM_AUTOTEST_OK;
+    if (transcurrido_ms < FSM_AUTOTEST_MS) return FSM_AUTOTEST_PENDIENTE;
+    return critico_mal ? FSM_AUTOTEST_FALLA : FSM_AUTOTEST_OK;
+}
+
+const char *fsm_chequeo_name(fsm_chequeo_t c)
+{
+    static const char *const N[FSM_N_CHEQUEOS] = {
+        [FSM_CHQ_BATERIA] = "bateria",
+        [FSM_CHQ_ENCODER_A] = "encoder_a",
+        [FSM_CHQ_ENCODER_B] = "encoder_b",
+        [FSM_CHQ_IMU] = "imu",
+        [FSM_CHQ_SONAR_IZQ] = "sonar_izq",
+        [FSM_CHQ_SONAR_FRENTE] = "sonar_frente",
+    };
+    return (unsigned)c < FSM_N_CHEQUEOS ? N[c] : "?";
+}
+
 fsm_motores_t fsm_motores(fsm_estado_t e)
 {
     switch (e) {

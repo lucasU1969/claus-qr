@@ -9,6 +9,8 @@
 //   laptop <--MQTT barco/bat/state----  ESP32 (divisor en GPIO35)
 //   laptop <--MQTT barco/imu/state----  ESP32 (MPU-6050 por I2C)
 //   laptop <--MQTT barco/telemetria---  ESP32 (todo junto, 10 Hz)
+//   laptop <--MQTT barco/fsm/estado---  ESP32 (maquina de estados, retenido)
+//   laptop <--MQTT barco/fsm/evento---  ESP32 (cada transicion)
 //   joystick PS4 --Bluetooth-->         ESP32 (mismos comandos, en duty)
 //
 // El setpoint en RPM se convierte a duty con la curva calibrada de cada motor
@@ -30,6 +32,7 @@
 #include "imu_monitor.h"
 #include "telemetria.h"
 #include "joystick.h"
+#include "fsm_task.h"
 
 static const char *TAG = "barco";
 
@@ -55,6 +58,10 @@ void app_main(void)
     bat_monitor_start();
     imu_monitor_start();
     telemetria_start();
+
+    // Al final: lee a todos los anteriores. El autotest les da tiempo a
+    // arrancar.
+    fsm_task_start();
 
     joystick_run();
 }

@@ -7,6 +7,9 @@
 #include "motor_task.h"
 #include "config.h"
 
+#include <math.h>
+
+#include "freertos/FreeRTOS.h"
 #include <btstack_port_esp32.h>
 #include <btstack_run_loop.h>
 #include <btstack_stdio_esp32.h>
@@ -25,6 +28,24 @@ static const char *TAG = "joystick";
 static uni_hid_device_t *s_dev;   // el unico joystick aceptado
 static joy_state_t       s_joy;
 static bool              s_prev_arm;   // X en el reporte anterior
+
+// Copia para otras tasks (los callbacks corren en la de BTstack).
+static portMUX_TYPE      s_lock = portMUX_INITIALIZER_UNLOCKED;
+static joystick_estado_t s_pub;
+
+static void publicar(bool conectado, float stick_max)
+{
+    taskENTER_CRITICAL(&s_lock);
+    s_pub = (joystick_estado_t){ conectado, stick_max };
+    taskEXIT_CRITICAL(&s_lock);
+}
+
+void joystick_get(joystick_estado_t *out)
+{
+    taskENTER_CRITICAL(&s_lock);
+    *out = s_pub;
+    taskEXIT_CRITICAL(&s_lock);
+}
 
 static uint32_t now_ms(void)
 {
@@ -95,6 +116,7 @@ static void on_device_disconnected(uni_hid_device_t *d)
 {
     if (d != s_dev) return;
     s_dev = NULL;
+    publicar(false, 0.0f);
     run_action(joy_disconnect(&s_joy), NULL);
     uni_bt_del_keys_unsafe();
     ESP_LOGW(TAG, "joystick desconectado -> motores detenidos");
@@ -107,6 +129,7 @@ static uni_error_t on_device_ready(uni_hid_device_t *d)
         return UNI_ERROR_NO_SLOTS;
     }
     s_dev = d;
+    publicar(true, 0.0f);
     joy_init(&s_joy);
     show_state(d);
     ESP_LOGI(TAG, "listo (desarmado): X arma, O o PS frenan");
@@ -141,6 +164,8 @@ static void on_controller_data(uni_hid_device_t *d, uni_controller_t *ctl)
         .disarm = (gp->buttons & BUTTON_B) != 0 ||
                   (gp->misc_buttons & MISC_BUTTON_SYSTEM) != 0,
     };
+    publicar(true, fmaxf(fmaxf(fabsf(in.lx), fabsf(in.ly)),
+                         fmaxf(fabsf(in.rx), fabsf(in.ry))));
 
     bool was_armed = s_joy.armed;
     motor_cmd_t cmd;

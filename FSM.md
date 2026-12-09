@@ -155,10 +155,19 @@ Una falla de sistema pisa cualquier otra causa, tambien en `ERROR` y en
 La parada de emergencia, en cambio, no actua en `ERROR` ni en `SAFE`, para no
 pisar la causa de una falla.
 
-**Autotest.** Solo son criticas las fallas que impiden manejar: motores,
-encoders o bateria sin lectura. Una IMU o un sonar caidos no frenan el
-arranque: el barco pasa a `IDLE` con la falla marcada y `puede_auto` queda
-bloqueado.
+**Autotest.** Solo son criticas las fallas que impiden manejar: encoders o
+bateria sin lectura. Un encoder deshabilitado en `config.h` no cuenta como
+falla. Una IMU o un sonar caidos no frenan el arranque: el barco pasa a
+`IDLE` con la falla marcada en el log y `puede_auto` queda bloqueado. Los
+motores no se pueden revisar sin moverlos, asi que no entran.
+
+El autotest termina en cuanto todo da bien. Si algo falla o sigue sin datos,
+espera hasta `FSM_AUTOTEST_MS` (los encoders y la IMU se reintentan solos) y
+ahi decide. Si mientras tanto hubo una parada de emergencia, una falla
+critica igual llega, como `FALLA_SISTEMA`.
+
+**Por ahora** `FALLA_SISTEMA` sale solo del autotest. Detectar un bus I2C
+muerto o una task colgada en marcha queda para despues.
 
 ## Enlaces
 
@@ -247,20 +256,32 @@ El estado actual (y si hay un pedido de volver) se publica retenido en
 - **`fsm_procesar()`** recibe todos los eventos de un tick, los aplica con
   la prioridad de arriba y devuelve las transiciones que hubo, para que la
   task las registre y las publique. `fsm_registro_*` es el buffer circular.
-- **`fsm_task.c`**: el adaptador. Corre a 50 Hz, arma los eventos de condicion
-  con `estado_barco_get()`, saca las ordenes de una cola y aplica las salidas
-  (`motor_task_command`, publicaciones).
+- **`fsm_flancos()`** y **`fsm_autotest()`** tambien son logica pura: los
+  flancos de las condiciones y la decision del autotest se prueban en la PC.
+- **`fsm_task.c`**: el adaptador. Corre a 50 Hz (prioridad 7, debajo del
+  control de motores). En cada tick:
+  1. toma la foto del barco (`estado_barco_get()`), del joystick y de MQTT y
+     arma las entradas de las guardas;
+  2. en `INIT`, corre el autotest;
+  3. saca las ordenes de la cola (`fsm_task_orden()`, que no bloquea);
+  4. agrega los eventos de flanco y el `TICK`;
+  5. llama a `fsm_procesar()`, guarda las transiciones en el registro, las
+     loguea y las publica, y avisa las ordenes ignoradas.
+
+  Por ahora la task decide y publica, pero todavia no aplica las salidas:
+  los motores los siguen comandando el joystick y `barco/motor/cmd`.
 - Si la task de la FSM se cuelga, `motor_task` frena los motores solo por
   `CMD_TIMEOUT_MS`.
 
 ## Constantes en `config.h`
 
-Ya definida: `FSM_LOG_TRANSICIONES`, el largo del buffer de transiciones
-(16). Faltan definir:
-
 | Constante                | Que es                                         |
 |--------------------------|------------------------------------------------|
 | `FSM_PERIOD_MS`          | periodo de la task (20 ms)                     |
-| `FSM_OVERRIDE_UMBRAL`    | stick que saca de `AUTO`                       |
+| `FSM_LOG_TRANSICIONES`   | largo del registro de transiciones (16)        |
+| `FSM_COLA_ORDENES`       | ordenes que pueden esperar entre dos ticks     |
+| `FSM_OVERRIDE_UMBRAL`    | stick que saca de `AUTO` (0.5 del recorrido)   |
 | `FSM_IMU_EDAD_MAX_MS`    | edad maxima de la IMU para `puede_auto`        |
 | `FSM_SONAR_EDAD_MAX_MS`  | edad maxima de los sonares para `puede_auto`   |
+| `FSM_SONAR_IZQ`, `FSM_SONAR_FRENTE` | que sonar mira a cada lado          |
+| `FSM_AUTOTEST_MS`        | tiempo maximo del autotest                     |

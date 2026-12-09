@@ -209,5 +209,29 @@
 
 // ---- Maquina de estados (FSM.md) ----
 
+// Periodo de la task de la FSM (50 Hz).
+#define FSM_PERIOD_MS          20
+
 // Transiciones que se guardan para reconstruir un incidente (las ultimas).
 #define FSM_LOG_TRANSICIONES   16
+
+// Ordenes (joystick, MQTT) que pueden esperar entre dos ticks.
+#define FSM_COLA_ORDENES       8
+
+// Un stick que pasa esto (fraccion del recorrido) en AUTO le devuelve el
+// mando al operador. Mas que la zona muerta, para que un roce no lo saque.
+#define FSM_OVERRIDE_UMBRAL    0.5f
+
+// Edad maxima de los datos para considerar vivo un sensor. La IMU lee a
+// 100 Hz; los sonares se turnan, uno cada SONAR_SLOT_MS.
+#define FSM_IMU_EDAD_MAX_MS    200
+#define FSM_SONAR_EDAD_MAX_MS  500
+
+// Que sonar (1..3, como en PINMAP.md) mira a la izquierda y cual adelante.
+#define FSM_SONAR_IZQ          1
+#define FSM_SONAR_FRENTE       2
+
+// Tiempo maximo del autotest al arrancar. Termina antes si todo da bien; si
+// no, espera esto para darle tiempo a los reintentos (la IMU tarda ~1 s en
+// calibrar el giroscopo).
+#define FSM_AUTOTEST_MS        3000

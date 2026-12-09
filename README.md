@@ -52,6 +52,7 @@ esp32/src/
   joy_logic.c                joystick -> duty: armado, mezcla (sin hardware)
   joystick.c                 joystick de PS4 por Bluetooth (Bluepad32)
   fsm_logic.c                maquina de estados: tabla y guardas (sin hardware)
+  fsm_task.c                 maquina de estados a 50 Hz: eventos, autotest, barco/fsm/*
 scripts/instalar_bluepad32.sh  baja Bluepad32 a esp32/components/
 scripts/motores.sh           envia un setpoint desde la laptop
 scripts/sonar_stats.py       resumen de las mediciones de los sonares

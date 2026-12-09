@@ -12,6 +12,8 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 | `barco/bat/state`   | ESP32 -> laptop | 0   | Bateria, a 1 Hz.           |
 | `barco/imu/state`   | ESP32 -> laptop | 0   | Rumbo e inclinacion, 20 Hz.|
 | `barco/telemetria`  | ESP32 -> laptop | 0   | Todo el barco, 10 Hz.      |
+| `barco/fsm/estado`  | ESP32 -> laptop | 0   | Estado de la FSM, retenido. |
+| `barco/fsm/evento`  | ESP32 -> laptop | 0   | Cada transicion de la FSM. |
 
 ## `barco/motor/cmd`
 
@@ -206,3 +208,40 @@ topics de cada sensor siguen publicandose igual.
 
 El resto de los campos significa lo mismo que en el topic de cada sensor.
 `scripts/telemetria.py` graba el topic y resume si llega estable.
+
+## `barco/fsm/estado`
+
+El estado de la maquina de estados (ver `FSM.md`). Se publica retenido en
+cada cambio: quien se suscribe recibe enseguida el ultimo. Si el broker no
+esta, se manda al reconectar.
+
+```json
+{"estado":"SAFE","causa":"bateria","volver":false,"desde_ms":81234,"t_ms":81234}
+```
+
+| Clave      | Significado                                                       |
+|------------|-------------------------------------------------------------------|
+| `estado`   | `INIT`, `IDLE`, `RC`, `AUTO`, `ERROR` o `SAFE`.                   |
+| `causa`    | En `ERROR` y `SAFE`: `estop`, `bateria`, `sensor`, `enlace`, `autonomo` o `sistema`. Si no, `ninguna`. |
+| `volver`   | En `AUTO`: se le pidio al navegador que vuelva a la base.         |
+| `desde_ms` | Cuando se entro al estado (ms desde el arranque del ESP32).       |
+| `t_ms`     | Cuando se publico.                                                |
+
+## `barco/fsm/evento`
+
+Una transicion por mensaje, en el momento en que pasa. Tambien queda en un
+registro con las ultimas 16 (`FSM_LOG_TRANSICIONES`).
+
+```json
+{"n":7,"t_ms":81234,"desde":"AUTO","hacia":"ERROR","evento":"BAT_CRITICA",
+ "origen":"interno","causa":"bateria","accion":"ninguna"}
+```
+
+| Clave    | Significado                                                         |
+|----------|---------------------------------------------------------------------|
+| `n`      | Numero de transicion desde el arranque. Un hueco es una perdida (por ejemplo, con MQTT desconectado). |
+| `desde`, `hacia` | Estados. Iguales cuando la transicion solo pide volver.     |
+| `evento` | El evento que la produjo (lista en `FSM.md`).                       |
+| `origen` | `interno`, `joystick` o `mqtt`.                                     |
+| `causa`  | La causa despues de la transicion.                                  |
+| `accion` | `volver` si le pide al navegador que vuelva, si no `ninguna`.       |

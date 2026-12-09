@@ -45,6 +45,17 @@ bool mqtt_link_publish(const char *topic, const char *msg, int len)
     return esp_mqtt_client_publish(s_client, topic, msg, len, 0, 0) >= 0;
 }
 
+bool mqtt_link_publish_retained(const char *topic, const char *msg, int len)
+{
+    if (!s_client || !s_connected) return false;
+    return esp_mqtt_client_publish(s_client, topic, msg, len, 0, 1) >= 0;
+}
+
+bool mqtt_link_connected(void)
+{
+    return s_client && s_connected;
+}
+
 void mqtt_link_start(void)
 {
     ESP_ERROR_CHECK(esp_mqtt_client_start(s_client));
