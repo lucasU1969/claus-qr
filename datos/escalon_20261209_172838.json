@@ -1,0 +1,27 @@
+{
+  "args": {
+    "broker": "localhost",
+    "prefix": "barco",
+    "datos": "/home/tici/Desktop/encoders/claus-qr/datos",
+    "mostrar": false,
+    "cmd": "escalon",
+    "motores": "ab",
+    "espera": 2.0,
+    "base": 70.0,
+    "alto": 85.0,
+    "repeticiones": 3,
+    "lambda": 1.0
+  },
+  "pi": {
+    "kp": 0.25,
+    "ki": 1.7,
+    "i_max": 25.0,
+    "tau_ref_ms": 150,
+    "lazo_pedido": false,
+    "log": false
+  },
+  "tipo": "escalon",
+  "muestras": 1708,
+  "perdidas": 0,
+  "fecha": "2026-12-09T17:28:38"
+}

@@ -30,6 +30,7 @@
 #include "imu_monitor.h"
 #include "telemetria.h"
 #include "joystick.h"
+#include "config.h"
 
 static const char *TAG = "barco";
 
@@ -56,5 +57,9 @@ void app_main(void)
     imu_monitor_start();
     telemetria_start();
 
+#if JOY_ENABLED
     joystick_run();
+#else
+    ESP_LOGW(TAG, "joystick deshabilitado (JOY_ENABLED 0): sin Bluetooth");
+#endif
 }

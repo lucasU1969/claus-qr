@@ -33,21 +33,27 @@
 
 // ---- Lazo de velocidad (PI con la curva como feedforward, speed_ctrl.h) ----
 // 1 = arranca pidiendo el lazo cerrado (solo actua en modo rpm, y solo con los
-// dos encoders sanos). Dejarlo en 0 hasta haber probado los encoders en banco:
-// con ENC_x_SIGN al reves, el PI empuja para el lado equivocado y satura.
-#define MOTOR_CLOSED_LOOP      0
-// VALORES PROVISORIOS: salen de simular un motor de primer orden con la curva
-// provisoria (K ~ 4 RPM por % de duty, tau ~ 150 ms supuesta) y lambda = tau:
-//   Kp = tau / (K * lambda),  Ki = Kp / tau.
-// Reemplazar por los de la identificacion en el agua (escalon en modo duty).
-#define SPEED_KP               0.25f    // % de duty por RPM de error
-#define SPEED_KI               1.7f     // % de duty por RPM y por segundo
+// dos encoders sanos). Con ENC_x_SIGN al reves, el PI empuja para el lado
+// equivocado y satura: volver a 0 si se cambia un encoder o un motor.
+// Probado el 2026-12-09: signos, lazo en el agua y falla de encoder.
+#define MOTOR_CLOSED_LOOP      1
+// Identificacion del 2026-12-09 en el agua, amarrado (escalones de duty
+// 70 -> 85 %, datos/escalon_20261209_172838.csv):
+//   motor A: K = 5.37 RPM/%, tau = 87 ms, retardo 40 ms
+//   motor B: K = 5.47 RPM/%, tau = 72 ms, retardo 40 ms
+// Ganancias con lambda = tau, el juego mas conservador de los dos motores.
+// Verificadas con el lazo cerrado (datos/lazo_20261209_173554.csv y
+// lazo_20261209_173810.csv, 70-140 rpm): error medio ~0, sin saturar; el
+// "sobrepico" que informa el script es el ripple propio del motor (+-4-5 rpm,
+// igual que en lazo abierto), no un sobrepaso del lazo.
+#define SPEED_KP               0.118f   // % de duty por RPM de error
+#define SPEED_KI               1.465f   // % de duty por RPM y por segundo
 // Cuanto se puede apartar el integrador de la curva (% de duty).
 #define SPEED_I_MAX_PCT        25.0f
 // Constante de tiempo del modelo de referencia: la tau del motor. Evita que
 // el PI integre el retraso normal del motor y se pase al terminar la rampa.
 // 0 = sin modelo.
-#define SPEED_REF_TAU_MS       150.0f
+#define SPEED_REF_TAU_MS       80.0f
 // El lazo se cierra cuando los dos encoders llevan este tiempo sanos (al
 // arrancar y despues de cada falla). Si algo falla, se abre enseguida.
 #define SPEED_REENTER_MS       500
@@ -62,7 +68,7 @@
 
 // +1 / -1: invertir si con comando positivo la rpm medida sale negativa.
 #define ENC_A_SIGN             (+1)
-#define ENC_B_SIGN             (+1)
+#define ENC_B_SIGN             (-1)
 
 // Los dos a 100 kHz: el bus 0 no da mas (pull-ups del GY-521) y asi los dos
 // encoders se comportan igual. Una lectura tarda ~0.5 ms.
@@ -181,6 +187,11 @@
 #define IMU_PUBLISH_MS         50      // 20 Hz
 
 // ---- Joystick de PS4 (Bluetooth, Bluepad32) ----
+
+// 0 = sin joystick: no se levanta el Bluetooth y el WiFi anda sin power save
+// (sin la radio compartida con el BT). Para los ensayos por MQTT, si el WiFi
+// se corta. El codigo de Bluepad32 se compila igual (lo pide sdkconfig).
+#define JOY_ENABLED            0
 
 // Duty con el que arranca el motor y duty con el stick a fondo. 
 // El recorrido del stick se reparte entre los dos.
