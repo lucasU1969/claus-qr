@@ -9,8 +9,10 @@
 //   laptop <--MQTT barco/bat/state----  ESP32 (divisor en GPIO35)
 //   laptop <--MQTT barco/imu/state----  ESP32 (MPU-6050 por I2C)
 //   laptop <--MQTT barco/telemetria---  ESP32 (todo junto, 10 Hz)
+//   laptop --MQTT barco/fsm/cmd-->      ESP32 (ordenes a la maquina de estados)
 //   laptop <--MQTT barco/fsm/estado---  ESP32 (maquina de estados, retenido)
 //   laptop <--MQTT barco/fsm/evento---  ESP32 (cada transicion)
+//   laptop <--MQTT barco/fsm/registro-  ESP32 (ultimas transiciones, a pedido)
 //   joystick PS4 --Bluetooth-->         ESP32 (mismos comandos, en duty)
 //
 // El setpoint en RPM se convierte a duty con la curva calibrada de cada motor

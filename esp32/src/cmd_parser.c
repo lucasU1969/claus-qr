@@ -92,3 +92,43 @@ bool tune_parse(const char *data, size_t len, motor_tune_t *out)
     if (!(ok && any)) memset(out, 0, sizeof *out);
     return ok && any;
 }
+
+static const struct {
+    const char *nombre;
+    fsm_ev_t    orden;
+} ORDENES[] = {
+    { "rc",     FSM_EV_ORDEN_RC },
+    { "idle",   FSM_EV_ORDEN_IDLE },
+    { "auto",   FSM_EV_ORDEN_AUTO },
+    { "volver", FSM_EV_ORDEN_VOLVER },
+    { "estop",  FSM_EV_ORDEN_ESTOP },
+    { "reset",  FSM_EV_ORDEN_RESET },
+};
+
+bool fsm_cmd_parse(const char *data, size_t len, fsm_cmd_t *out)
+{
+    memset(out, 0, sizeof *out);
+
+    cJSON *root = cJSON_ParseWithLength(data, len);
+    if (!root) return false;
+
+    // Exactamente una clave, "orden", con un string conocido.
+    const cJSON *v = cJSON_IsObject(root) ? root->child : NULL;
+    bool ok = v && !v->next && !strcmp(v->string, "orden") &&
+              cJSON_IsString(v);
+    bool encontrada = false;
+    if (ok && !strcmp(v->valuestring, "registro")) {
+        out->tipo = FSM_CMD_REGISTRO;
+        encontrada = true;
+    }
+    for (size_t i = 0; ok && !encontrada && i < sizeof ORDENES / sizeof ORDENES[0]; i++) {
+        if (!strcmp(v->valuestring, ORDENES[i].nombre)) {
+            out->tipo  = FSM_CMD_ORDEN;
+            out->orden = ORDENES[i].orden;
+            encontrada = true;
+        }
+    }
+
+    cJSON_Delete(root);
+    return ok && encontrada;
+}

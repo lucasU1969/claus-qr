@@ -31,6 +31,7 @@ static fsm_t          s_pub;          // copia para fsm_task_get
 static fsm_t          s_fsm;
 static fsm_registro_t s_registro;
 static bool           s_estado_pendiente;   // falta publicar barco/fsm/estado
+static volatile bool  s_registro_pedido;    // lo escribe el handler de MQTT
 
 // El mismo reloj que los sensores (estado_barco), para comparar tiempos.
 static uint32_t now_ms(void)
@@ -174,6 +175,22 @@ static void publicar_estado(uint32_t t)
     s_estado_pendiente = !mqtt_link_publish_retained(TOPIC_FSM_ESTADO, msg, n);
 }
 
+// Escribe una transicion en JSON. n: numero de transicion desde el
+// arranque (un salto = perdidas). Devuelve lo mismo que snprintf.
+static int transicion_json(char *dst, size_t size, const fsm_transicion_t *tr,
+                           uint32_t n)
+{
+    return snprintf(dst, size,
+        "{\"n\":%lu,\"t_ms\":%lu,\"desde\":\"%s\",\"hacia\":\"%s\","
+        "\"evento\":\"%s\",\"origen\":\"%s\",\"causa\":\"%s\","
+        "\"accion\":\"%s\"}",
+        (unsigned long)n, (unsigned long)tr->t_ms,
+        fsm_estado_name(tr->desde), fsm_estado_name(tr->hacia),
+        fsm_ev_name(tr->evento), fsm_origen_name(tr->origen),
+        fsm_causa_name(tr->causa),
+        tr->accion == FSM_ACC_VOLVER ? "volver" : "ninguna");
+}
+
 static void registrar(const fsm_transicion_t *tr)
 {
     fsm_registro_agregar(&s_registro, tr);
@@ -184,20 +201,43 @@ static void registrar(const fsm_transicion_t *tr)
              fsm_ev_name(tr->evento), fsm_origen_name(tr->origen),
              fsm_causa_name(tr->causa), accion);
 
-    // n: numero de transicion desde el arranque; un salto = perdidas.
     char msg[200];
-    int n = snprintf(msg, sizeof msg,
-        "{\"n\":%lu,\"t_ms\":%lu,\"desde\":\"%s\",\"hacia\":\"%s\","
-        "\"evento\":\"%s\",\"origen\":\"%s\",\"causa\":\"%s\","
-        "\"accion\":\"%s\"}",
-        (unsigned long)s_registro.total, (unsigned long)tr->t_ms,
-        fsm_estado_name(tr->desde), fsm_estado_name(tr->hacia),
-        fsm_ev_name(tr->evento), fsm_origen_name(tr->origen),
-        fsm_causa_name(tr->causa),
-        tr->accion == FSM_ACC_VOLVER ? "volver" : "ninguna");
+    int n = transicion_json(msg, sizeof msg, tr, s_registro.total);
     if (n > 0 && n < (int)sizeof msg) {
         mqtt_link_publish(TOPIC_FSM_EVENTO, msg, n);
     }
+}
+
+// Todo el registro en un mensaje, de la mas vieja a la mas nueva. Estatico:
+// no entra en el stack de la task.
+static char s_msg_registro[64 + FSM_LOG_TRANSICIONES * 200];
+
+static void publicar_registro(uint32_t t)
+{
+    char *p = s_msg_registro;
+    const char *fin = s_msg_registro + sizeof s_msg_registro;
+    int n = snprintf(p, (size_t)(fin - p), "{\"t_ms\":%lu,\"total\":%lu,"
+                     "\"transiciones\":[", (unsigned long)t,
+                     (unsigned long)s_registro.total);
+    if (n <= 0 || n >= fin - p) return;
+    p += n;
+    // La mas vieja que queda es la numero total - n + 1.
+    const uint32_t primera = s_registro.total - s_registro.n + 1;
+    for (unsigned i = 0; i < s_registro.n; i++) {
+        n = transicion_json(p, (size_t)(fin - p),
+                            fsm_registro_leer(&s_registro, i), primera + i);
+        if (n <= 0 || n >= fin - p) return;
+        p += n;
+        if (i + 1 < s_registro.n) {
+            if (fin - p < 2) return;
+            *p++ = ',';
+        }
+    }
+    if (fin - p < 3) return;
+    *p++ = ']';
+    *p++ = '}';
+    mqtt_link_publish(TOPIC_FSM_REGISTRO, s_msg_registro,
+                      (int)(p - s_msg_registro));
 }
 
 // Una orden que no produjo ninguna transicion: se avisa, porque el operador
@@ -294,6 +334,10 @@ static void fsm_task(void *arg)
         if (n_out > 0 || (s_estado_pendiente && foto.mqtt)) {
             publicar_estado(t);
         }
+        if (s_registro_pedido) {
+            s_registro_pedido = false;
+            publicar_registro(t);
+        }
     }
 }
 
@@ -318,6 +362,11 @@ bool fsm_task_orden(fsm_ev_t orden, fsm_origen_t origen)
     if (!s_ordenes) return false;
     const fsm_evento_t ev = { orden, origen };
     return xQueueSend(s_ordenes, &ev, 0) == pdTRUE;
+}
+
+void fsm_task_pedir_registro(void)
+{
+    s_registro_pedido = true;
 }
 
 void fsm_task_get(fsm_t *out)

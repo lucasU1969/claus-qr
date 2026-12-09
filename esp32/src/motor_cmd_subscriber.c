@@ -2,6 +2,7 @@
 #include "mqtt_link.h"
 #include "motor_task.h"
 #include "cmd_parser.h"
+#include "fsm_task.h"
 
 #include <string.h>
 #include "esp_err.h"
@@ -33,14 +34,30 @@ static void on_tune(const esp_mqtt_event_handle_t ev)
              now.lazo_pedido ? "pedido" : "no", now.log ? "si" : "no");
 }
 
+static void on_fsm_cmd(const esp_mqtt_event_handle_t ev)
+{
+    fsm_cmd_t c;
+    if (!fsm_cmd_parse(ev->data, (size_t)ev->data_len, &c)) {
+        ESP_LOGW(TAG, "orden invalida: '%.*s'", ev->data_len, ev->data);
+        return;
+    }
+    if (c.tipo == FSM_CMD_REGISTRO) {
+        fsm_task_pedir_registro();
+    } else if (!fsm_task_orden(c.orden, FSM_ORIGEN_MQTT)) {
+        ESP_LOGW(TAG, "cola de ordenes llena: %s descartada",
+                 fsm_ev_name(c.orden));
+    }
+}
+
 static void on_data(const esp_mqtt_event_handle_t ev)
 {
     bool is_cmd = topic_is(ev, TOPIC_MOTOR_CMD);
     bool is_tune = topic_is(ev, TOPIC_MOTOR_TUNE);
-    if (!is_cmd && !is_tune) return;
+    bool is_fsm = topic_is(ev, TOPIC_FSM_CMD);
+    if (!is_cmd && !is_tune && !is_fsm) return;
 
-    // Un mensaje retenido es viejo: nunca debe mover el barco ni cambiarle
-    // las ganancias.
+    // Un mensaje retenido es viejo: nunca debe mover el barco, cambiarle
+    // las ganancias ni el modo.
     if (ev->retain) {
         ESP_LOGW(TAG, "mensaje retenido ignorado");
         return;
@@ -52,6 +69,10 @@ static void on_data(const esp_mqtt_event_handle_t ev)
     }
     if (is_tune) {
         on_tune(ev);
+        return;
+    }
+    if (is_fsm) {
+        on_fsm_cmd(ev);
         return;
     }
     motor_cmd_t cmd;
@@ -73,8 +94,9 @@ static void on_mqtt_event(void *arg, esp_event_base_t base,
         s_connected = true;
         esp_mqtt_client_subscribe(ev->client, TOPIC_MOTOR_CMD, 0);
         esp_mqtt_client_subscribe(ev->client, TOPIC_MOTOR_TUNE, 0);
-        ESP_LOGI(TAG, "conectado, sub a %s y %s", TOPIC_MOTOR_CMD,
-                 TOPIC_MOTOR_TUNE);
+        esp_mqtt_client_subscribe(ev->client, TOPIC_FSM_CMD, 0);
+        ESP_LOGI(TAG, "conectado, sub a %s, %s y %s", TOPIC_MOTOR_CMD,
+                 TOPIC_MOTOR_TUNE, TOPIC_FSM_CMD);
         break;
     case MQTT_EVENT_DISCONNECTED:
         if (s_connected) {

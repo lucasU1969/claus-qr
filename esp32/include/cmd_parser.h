@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "motor_cmd.h"
+#include "fsm_logic.h"
 
 // Valida el mensaje completo: si algo es invalido devuelve false y no hay que
 // aplicar ningun campo. `data` no necesita terminar en '\0'.
@@ -18,3 +19,20 @@ bool cmd_parse(const char *data, size_t len, motor_cmd_t *out);
 #define TUNE_I_MAX_MAX      100.0f
 #define TUNE_TAU_REF_MAX_MS 5000.0f
 bool tune_parse(const char *data, size_t len, motor_tune_t *out);
+
+// JSON de grupo/fsm/cmd: una orden para la maquina de estados, o el pedido
+// del registro de transiciones. Una sola clave, "orden", con un string:
+//   "rc", "idle", "auto", "volver", "estop", "reset"  -> FSM_EV_ORDEN_*
+//   "registro"                                        -> publicar el registro
+// Cualquier otra cosa se rechaza (todo o nada, como los demas).
+typedef enum {
+    FSM_CMD_ORDEN = 0,
+    FSM_CMD_REGISTRO,
+} fsm_cmd_tipo_t;
+
+typedef struct {
+    fsm_cmd_tipo_t tipo;
+    fsm_ev_t       orden;   // con FSM_CMD_ORDEN
+} fsm_cmd_t;
+
+bool fsm_cmd_parse(const char *data, size_t len, fsm_cmd_t *out);

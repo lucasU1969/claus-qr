@@ -12,8 +12,10 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 | `barco/bat/state`   | ESP32 -> laptop | 0   | Bateria, a 1 Hz.           |
 | `barco/imu/state`   | ESP32 -> laptop | 0   | Rumbo e inclinacion, 20 Hz.|
 | `barco/telemetria`  | ESP32 -> laptop | 0   | Todo el barco, 10 Hz.      |
+| `barco/fsm/cmd`     | laptop -> ESP32 | 0   | Ordenes a la FSM, o pedir el registro. |
 | `barco/fsm/estado`  | ESP32 -> laptop | 0   | Estado de la FSM, retenido. |
 | `barco/fsm/evento`  | ESP32 -> laptop | 0   | Cada transicion de la FSM. |
+| `barco/fsm/registro`| ESP32 -> laptop | 0   | Ultimas 16 transiciones, a pedido. |
 
 ## `barco/motor/cmd`
 
@@ -209,6 +211,38 @@ topics de cada sensor siguen publicandose igual.
 El resto de los campos significa lo mismo que en el topic de cada sensor.
 `scripts/telemetria.py` graba el topic y resume si llega estable.
 
+## `barco/fsm/cmd`
+
+Una orden para la maquina de estados (ver `FSM.md`). Valen igual que las del
+joystick; el origen queda como `mqtt` en el registro.
+
+```json
+{"orden": "rc"}
+{"orden": "estop"}
+{"orden": "registro"}
+```
+
+| `orden`    | Efecto                                                          |
+|------------|-----------------------------------------------------------------|
+| `rc`       | `ORDEN_RC`: manejo manual.                                      |
+| `idle`     | `ORDEN_IDLE`: listo, motores parados.                           |
+| `auto`     | `ORDEN_AUTO`: modo autonomo (si `puede_auto`).                  |
+| `volver`   | `ORDEN_VOLVER`: en `AUTO`, pide volver a la base.               |
+| `estop`    | `ORDEN_ESTOP`: parada de emergencia, a `SAFE`.                  |
+| `reset`    | `ORDEN_RESET`: sale de `SAFE` a `IDLE` (si la causa lo permite). |
+| `registro` | No es una orden: publica `barco/fsm/registro`.                  |
+
+- Se rechaza el mensaje si el JSON es invalido, si hay otra clave ademas de
+  `orden` o si el valor no es uno de la tabla (en minusculas).
+- Una orden que no aplica en el estado actual se ignora; queda un aviso en
+  el monitor serie y no aparece en `barco/fsm/evento`. Para saber si paso
+  algo, mirar `barco/fsm/estado`.
+- Los mensajes retenidos se ignoran. No publicar con `-r`.
+
+```bash
+mosquitto_pub -h <broker> -t barco/fsm/cmd -m '{"orden":"estop"}'
+```
+
 ## `barco/fsm/estado`
 
 El estado de la maquina de estados (ver `FSM.md`). Se publica retenido en
@@ -245,3 +279,23 @@ registro con las ultimas 16 (`FSM_LOG_TRANSICIONES`).
 | `origen` | `interno`, `joystick` o `mqtt`.                                     |
 | `causa`  | La causa despues de la transicion.                                  |
 | `accion` | `volver` si le pide al navegador que vuelva, si no `ninguna`.       |
+
+## `barco/fsm/registro`
+
+Las ultimas 16 transiciones (`FSM_LOG_TRANSICIONES`), de la mas vieja a la
+mas nueva, cuando se pide con `{"orden":"registro"}`. Sirve para reconstruir
+un incidente aunque `barco/fsm/evento` se haya perdido (por ejemplo, si se
+cayo el WiFi).
+
+```json
+{"t_ms":95000,"total":18,"transiciones":[
+ {"n":3,"t_ms":2100,"desde":"INIT","hacia":"IDLE","evento":"AUTOTEST_OK",
+  "origen":"interno","causa":"ninguna","accion":"ninguna"},
+ ...]}
+```
+
+| Clave          | Significado                                                 |
+|----------------|-------------------------------------------------------------|
+| `t_ms`         | Cuando se publico.                                          |
+| `total`        | Transiciones desde el arranque. Si es mayor que 16, las primeras ya no estan. |
+| `transiciones` | Cada una con las claves de `barco/fsm/evento`.              |

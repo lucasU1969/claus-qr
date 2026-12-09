@@ -182,9 +182,9 @@ enlace.
 
 ## Ordenes por MQTT y joystick
 
-`barco/fsm/cmd` acepta una orden por mensaje en cualquier estado. Los comandos
-de motor por `barco/motor/cmd` solo se aplican en `RC`; en cualquier otro
-estado se descartan.
+`barco/fsm/cmd` acepta una orden por mensaje en cualquier estado (formato en
+`COMMS.md`). Los comandos de motor por `barco/motor/cmd` solo se aplican en
+`RC`; en cualquier otro estado se descartan.
 
 En `RC`, el joystick tiene prioridad: si un stick esta fuera de la zona
 muerta, manda el joystick; si no, el ultimo `barco/motor/cmd` vigente; si
@@ -228,7 +228,8 @@ Cada transicion:
 - se loguea con `ESP_LOGI`;
 - se publica en `barco/fsm/evento` como `{t_ms, desde, hacia, evento, origen, causa}`;
 - se guarda en un buffer circular con las ultimas `FSM_LOG_TRANSICIONES`
-  (16), que se puede pedir por MQTT para reconstruir un incidente. Cuando se
+  (16). `{"orden":"registro"}` en `barco/fsm/cmd` lo publica entero en
+  `barco/fsm/registro`, para reconstruir un incidente. Cuando se
   llena, se pisa la mas vieja; un contador cuenta todas las transiciones
   desde el arranque, para saber cuantas se perdieron.
 

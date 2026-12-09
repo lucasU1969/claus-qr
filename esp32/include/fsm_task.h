@@ -17,5 +17,9 @@ void fsm_task_start(void);
 // devuelve false si la cola esta llena o la task no arranco.
 bool fsm_task_orden(fsm_ev_t orden, fsm_origen_t origen);
 
+// Pide publicar el registro de transiciones en TOPIC_FSM_REGISTRO. Lo hace
+// la task en el proximo tick. No bloquea.
+void fsm_task_pedir_registro(void);
+
 // Copia el estado actual de la FSM. Thread-safe.
 void fsm_task_get(fsm_t *out);

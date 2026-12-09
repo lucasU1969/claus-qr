@@ -17,8 +17,10 @@
 #define TOPIC_BAT_STATE    TOPIC_PREFIX "/bat/state"
 #define TOPIC_IMU_STATE    TOPIC_PREFIX "/imu/state"
 #define TOPIC_TELEMETRIA   TOPIC_PREFIX "/telemetria"
+#define TOPIC_FSM_CMD      TOPIC_PREFIX "/fsm/cmd"
 #define TOPIC_FSM_ESTADO   TOPIC_PREFIX "/fsm/estado"
 #define TOPIC_FSM_EVENTO   TOPIC_PREFIX "/fsm/evento"
+#define TOPIC_FSM_REGISTRO TOPIC_PREFIX "/fsm/registro"
 
 #include <stdbool.h>
 
