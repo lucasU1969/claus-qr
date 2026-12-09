@@ -17,6 +17,7 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 | `barco/fsm/evento`  | ESP32 -> laptop | 0   | Cada transicion de la FSM. |
 | `barco/fsm/registro`| ESP32 -> laptop | 0   | Ultimas 16 transiciones, a pedido. |
 | `barco/conexion`    | ESP32 -> laptop | 1   | Conectado o no, retenido (last will). |
+| `barco/nav/estado`  | ESP32 -> laptop | 0   | El navegador, a 5 Hz en `AUTO`. |
 
 ## `barco/motor/cmd`
 
@@ -233,7 +234,6 @@ joystick; el origen queda como `mqtt` en el registro.
 | `rc`       | `ORDEN_RC`: manejo manual.                                      |
 | `idle`     | `ORDEN_IDLE`: listo, motores parados.                           |
 | `auto`     | `ORDEN_AUTO`: modo autonomo (si `puede_auto`).                  |
-| `volver`   | `ORDEN_VOLVER`: en `AUTO`, pide volver a la base.               |
 | `estop`    | `ORDEN_ESTOP`: parada de emergencia, a `SAFE`.                  |
 | `reset`    | `ORDEN_RESET`: sale de `SAFE` a `IDLE` (si la causa lo permite). |
 | `registro` | No es una orden: publica `barco/fsm/registro`.                  |
@@ -256,14 +256,13 @@ cada cambio: quien se suscribe recibe enseguida el ultimo. Si el broker no
 esta, se manda al reconectar.
 
 ```json
-{"estado":"SAFE","causa":"bateria","volver":false,"desde_ms":81234,"t_ms":81234}
+{"estado":"SAFE","causa":"bateria","desde_ms":81234,"t_ms":81234}
 ```
 
 | Clave      | Significado                                                       |
 |------------|-------------------------------------------------------------------|
 | `estado`   | `INIT`, `IDLE`, `RC`, `AUTO`, `ERROR` o `SAFE`.                   |
 | `causa`    | En `ERROR` y `SAFE`: `estop`, `bateria`, `sensor`, `enlace`, `autonomo` o `sistema`. Si no, `ninguna`. |
-| `volver`   | En `AUTO`: se le pidio al navegador que vuelva a la base.         |
 | `desde_ms` | Cuando se entro al estado (ms desde el arranque del ESP32).       |
 | `t_ms`     | Cuando se publico.                                                |
 
@@ -274,17 +273,16 @@ registro con las ultimas 16 (`FSM_LOG_TRANSICIONES`).
 
 ```json
 {"n":7,"t_ms":81234,"desde":"AUTO","hacia":"ERROR","evento":"BAT_CRITICA",
- "origen":"interno","causa":"bateria","accion":"ninguna"}
+ "origen":"interno","causa":"bateria"}
 ```
 
 | Clave    | Significado                                                         |
 |----------|---------------------------------------------------------------------|
 | `n`      | Numero de transicion desde el arranque. Un hueco es una perdida (por ejemplo, con MQTT desconectado). |
-| `desde`, `hacia` | Estados. Iguales cuando la transicion solo pide volver.     |
+| `desde`, `hacia` | Estados. Iguales solo con una falla de sistema estando en `ERROR`. |
 | `evento` | El evento que la produjo (lista en `FSM.md`).                       |
-| `origen` | `interno`, `joystick` o `mqtt`.                                     |
+| `origen` | `interno`, `joystick`, `mqtt` o `navegador` (`AUTO_FALLA`).         |
 | `causa`  | La causa despues de la transicion.                                  |
-| `accion` | `volver` si le pide al navegador que vuelva, si no `ninguna`.       |
 
 ## `barco/fsm/registro`
 
@@ -296,7 +294,7 @@ cayo el WiFi).
 ```json
 {"t_ms":95000,"total":18,"transiciones":[
  {"n":3,"t_ms":2100,"desde":"INIT","hacia":"IDLE","evento":"AUTOTEST_OK",
-  "origen":"interno","causa":"ninguna","accion":"ninguna"},
+  "origen":"interno","causa":"ninguna"},
  ...]}
 ```
 
@@ -324,3 +322,31 @@ recibe enseguida el ultimo valor.
 
 Si se cae, el barco reintenta con backoff exponencial (de 1 s hasta 10 s) y
 enseguida cuando vuelve el WiFi.
+
+## `barco/nav/estado`
+
+El navegador del modo autonomo (ver "Modo autonomo" en `FSM.md`), cada
+`NAV_PUBLICAR_MS` (200 ms) mientras la FSM esta en `AUTO`. Fuera de `AUTO`
+no se publica.
+
+```json
+{"fase":"vueltas","vueltas":3,"giro_vuelta_deg":140,"s_m":12.3,"conf":0.12,
+ "ajuste":0.04,"odo_m":231.5,"v":0.30,"w":0.42,"dl":0.71,"df":null,
+ "falla":"ninguna","descartes":0,"cruces":1,"t_s":412.6}
+```
+
+| Clave             | Significado                                                 |
+|-------------------|-------------------------------------------------------------|
+| `fase`            | `giro_busqueda`, `apuntar`, `avanzar`, `alinear`, `seguir`, `localizar`, `vueltas`, `cruzar_giro` o `cruzar`. |
+| `vueltas`         | Vueltas completas alrededor de la isla desde que se entro a `AUTO`. |
+| `giro_vuelta_deg` | En `vueltas`: cuanto lleva de la vuelta en curso (0..360). Si no, 0. |
+| `s_m`, `conf`     | El filtro de la pared: punto mas probable (m a lo largo de la referencia) y probabilidad a +-1 m de el. |
+| `ajuste`          | Cuanto explica la firma de la pared lo medido (0..1; -1 sin dato). Alto siguiendo la pared, bajo siguiendo la isla. |
+| `odo_m`           | Recorrido estimado desde que se entro a `AUTO`.             |
+| `v`, `w`          | Lo que pide el navegador: m/s y rad/s (> 0 a babor).        |
+| `dl`, `df`        | Ultima medicion del sonar izquierdo y del delantero (m). `null` sin eco. |
+| `falla`           | `ninguna`, `sin_hallazgo`, `bloqueado` o `busquedas`. Con una falla el navegador frena y la FSM pasa a `ERROR(AUTONOMO)`. |
+| `descartes`       | Veces que, dando vueltas, vio que no era la isla.           |
+| `cruces`          | Veces que cruzo desde la pared hacia la isla.               |
+| `t_s`             | Segundos desde que se entro a `AUTO`.                       |
+

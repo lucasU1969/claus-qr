@@ -19,9 +19,8 @@ estado actual.
 `IDLE` es el reposo normal. `SAFE` es el reposo despues de una falla o de una
 parada de emergencia, y solo sale con un reset.
 
-`AUTO` es un solo estado para la FSM. Sus fases (esperar la largada, buscar
-la isla, dar vueltas, volver a la base) son del navegador: ver "Modo
-autonomo".
+`AUTO` es un solo estado para la FSM. Sus fases (buscar la isla, dar
+vueltas) son del navegador: ver "Modo autonomo".
 
 Un encoder caido no es un estado: `motor_task` pasa solo a lazo abierto con
 la curva (ver "Lazo de velocidad" en el README). La FSM lo registra y lo
@@ -38,9 +37,8 @@ stateDiagram-v2
     IDLE --> AUTO: orden auto [puede_auto]
     RC --> AUTO: orden auto [puede_auto]
 
-    AUTO --> AUTO: bateria baja / orden volver / sin enlaces (pide volver)
-    AUTO --> IDLE: el navegador llego a la base / orden idle
-    AUTO --> RC: override / orden rc
+    AUTO --> IDLE: orden idle
+    AUTO --> RC: override / orden rc / bateria baja
 
     IDLE --> ERROR: falla
     RC --> ERROR: falla
@@ -63,7 +61,6 @@ origen solo se guarda en el registro de transiciones.
 | `ORDEN_RC`                  | joystick o MQTT                                           |
 | `ORDEN_IDLE`                | joystick o MQTT                                           |
 | `ORDEN_AUTO`                | joystick o MQTT                                           |
-| `ORDEN_VOLVER`              | joystick o MQTT                                           |
 | `ORDEN_ESTOP`               | joystick o MQTT                                           |
 | `ORDEN_RESET`               | joystick o MQTT                                           |
 | `OVERRIDE`                  | un stick del joystick pasa `FSM_OVERRIDE_UMBRAL`          |
@@ -74,8 +71,7 @@ origen solo se guarda en el registro de transiciones.
 | `FALLA_SENSOR`              | IMU o sonar sin datos por mas de su edad maxima           |
 | `FALLA_SISTEMA`             | bus I2C muerto, task colgada                              |
 | `ENLACES_PERDIDOS`          | se perdieron el joystick y MQTT                           |
-| `AUTO_FIN`                  | navegador: llego a la base                                |
-| `AUTO_FALLA`                | navegador: no puede seguir (timeout, reflejo sostenido)   |
+| `AUTO_FALLA`                | navegador: no puede seguir (ver "Modo autonomo")          |
 | `TICK`                      | la task, en cada periodo                                  |
 
 Los eventos de condicion (bateria, sensores, enlaces) se generan por flanco a
@@ -93,33 +89,28 @@ condicion aparece.
 | 5  | `RC`, `AUTO`             | `ORDEN_IDLE`                     |                                |                                | `IDLE`                   |
 | 6  | `RC`                     | `ENLACES_PERDIDOS`               |                                |                                | `ERROR(ENLACE)`          |
 | 7  | `AUTO`                   | `OVERRIDE`, `ORDEN_RC`           |                                |                                | `RC`                     |
-| 8  | `AUTO`                   | `BAT_BAJA`, `ORDEN_VOLVER`, `ENLACES_PERDIDOS` | todavia no pidio volver | pedir volver al navegador  | `AUTO`                   |
-| 9  | `AUTO`                   | `AUTO_FIN`                       |                                |                                | `IDLE`                   |
-| 10 | `AUTO`                   | `AUTO_FALLA`                     |                                |                                | `ERROR(AUTONOMO)`        |
-| 11 | `AUTO`                   | `FALLA_SENSOR`                   |                                |                                | `ERROR(SENSOR)`          |
-| 12 | `IDLE`, `RC`, `AUTO`     | `BAT_CRITICA`                    |                                |                                | `ERROR(BATERIA)`         |
-| 13 | todos                    | `FALLA_SISTEMA`                  |                                | pisa cualquier otra causa      | `ERROR(SISTEMA)`         |
-| 14 | todos salvo `ERROR`, `SAFE` | `ORDEN_ESTOP`                 |                                | causa = `ESTOP`                | `SAFE`                   |
-| 15 | `ERROR(*)`               | `TICK`                           |                                | reaccion del subtipo           | `SAFE`                   |
-| 16 | `SAFE`                   | `ORDEN_RESET`                    | la causa lo permite            | reconocer la falla             | `IDLE`                   |
+| 8  | `AUTO`                   | `BAT_BAJA`                       |                                |                                | `RC`                     |
+| 9  | `AUTO`                   | `AUTO_FALLA`                     |                                |                                | `ERROR(AUTONOMO)`        |
+| 10 | `AUTO`                   | `FALLA_SENSOR`                   |                                |                                | `ERROR(SENSOR)`          |
+| 11 | `IDLE`, `RC`, `AUTO`     | `BAT_CRITICA`                    |                                |                                | `ERROR(BATERIA)`         |
+| 12 | todos                    | `FALLA_SISTEMA`                  |                                | pisa cualquier otra causa      | `ERROR(SISTEMA)`         |
+| 13 | todos salvo `ERROR`, `SAFE` | `ORDEN_ESTOP`                 |                                | causa = `ESTOP`                | `SAFE`                   |
+| 14 | `ERROR(*)`               | `TICK`                           |                                | reaccion del subtipo           | `SAFE`                   |
+| 15 | `SAFE`                   | `ORDEN_RESET`                    | la causa lo permite            | reconocer la falla             | `IDLE`                   |
 
 Un evento que no tiene fila para el estado actual se ignora (y se registra
 como ignorado si es una orden).
 
-**Volver.** La fila 8 no cambia de estado: deja el pedido `volver` para el
-navegador, que hace la maniobra y avisa con `AUTO_FIN` al llegar. Asi la
-regla de seguridad (cuando hay que volver) es de la FSM, aunque la maniobra
-sea del navegador. El pedido se hace una sola vez y se borra al salir de
-`AUTO`.
+**Bateria baja.** En `AUTO` pasa a `RC` (fila 8): el barco no vuelve solo,
+lo trae el operador. En `IDLE` y `RC` solo se avisa en el log y en la
+telemetria.
 
 **Prioridad.** Si en un mismo tick hay varios eventos, se procesan en este
 orden: `ORDEN_ESTOP` > `FALLA_SISTEMA` > `BAT_CRITICA` > `FALLA_SENSOR` >
 `OVERRIDE` > el resto, en orden de llegada. Gana el primero que aplica una
 fila y los demas se descartan. Un evento sin fila para el estado actual, o
-con la guarda en contra, no cuenta. La excepcion es la fila 8: pedir volver
-no cambia de estado, asi que despues se siguen procesando los demas eventos
-(para no perder, por ejemplo, un `AUTO_FIN` del mismo tick). Por eso hay a
-lo sumo dos transiciones por tick, y `ERROR` dura siempre al menos un tick.
+con la guarda en contra, no cuenta. Hay a lo sumo una transicion por tick,
+asi que `ERROR` dura siempre al menos un tick.
 
 ### Guardas
 
@@ -145,7 +136,7 @@ decide que queda bloqueado despues del reset.
 
 **Fallas por flanco.** Los eventos de falla se disparan cuando la condicion
 aparece, no mientras dura. Asi, con bateria critica en medio del estanque se
-puede resetear y traer el barco en `RC` sin que la fila 12 lo mande otra vez
+puede resetear y traer el barco en `RC` sin que la fila 11 lo mande otra vez
 a `SAFE`: la falla no se repite hasta que la bateria se recupere y vuelva a
 caer. `puede_auto` sigue bloqueado mientras la condicion siga activa, porque
 la guarda mira el estado actual de los sensores y la bateria.
@@ -178,10 +169,11 @@ muerto o una task colgada en marcha queda para despues.
 |------------------------------------|----------------------------------------|-----------------------------------------|
 | Se pierde el WiFi o el broker      | sigue con el joystick                  | sigue                                   |
 | Se pierde el joystick              | sigue con MQTT                         | sigue (el override queda por MQTT)      |
-| Se pierden los dos                 | `ERROR(ENLACE)`                        | pide volver                             |
+| Se pierden los dos                 | `ERROR(ENLACE)`                        | sigue                                   |
 
-En `AUTO` el barco solo vuelve por su cuenta con bateria baja o sin ningun
-enlace.
+En `AUTO` el barco no depende de los enlaces: sigue dando vueltas aunque se
+pierdan los dos, y para cuando vuelve alguno (con una orden o con el
+override).
 
 El WiFi y el broker se reconectan solos, con backoff exponencial
 (`WIFI_BACKOFF_*`, `MQTT_BACKOFF_*` en `config.h`). Que se cayo el broker se
@@ -199,8 +191,10 @@ barco.
 `motor_task`: piden con `fsm_task_motor()`, y el arbitro (`fsm_arbitrar()`)
 decide con el estado:
 
-- Fuera de `RC` se descarta todo, salvo la parada (`{"stop":true}`), que se
-  acepta siempre.
+- La parada (`{"stop":true}`) se acepta siempre.
+- En `AUTO` manda solo el navegador (origen `NAVEGADOR`); el joystick y
+  MQTT se descartan. El navegador se descarta en cualquier otro estado.
+- En `IDLE`, `INIT`, `ERROR` y `SAFE` se descarta todo.
 - En `RC` manda el joystick mientras tenga un stick fuera de la zona muerta.
   Si no, manda `barco/motor/cmd`. Cuando el joystick vuelve al reposo, se
   frena una vez: si no, su ultimo comando seguiria hasta el timeout de los
@@ -210,8 +204,6 @@ decide con el estado:
   llega justo en ese momento ya ve el estado nuevo.
 - Si se pierde el joystick o MQTT, se frena solo si era el que manejaba. El
   otro puede seguir.
-
-Mientras no exista el navegador, en `AUTO` los motores quedan parados.
 
 **Joystick.** Cada boton manda su orden al apretarlo (flanco). Si se
 aprietan varios juntos, la parada va primero. La luz muestra el estado y el
@@ -223,7 +215,6 @@ joystick vibra en cada cambio:
 | O        | `ORDEN_IDLE`   |
 | PS       | `ORDEN_ESTOP`  |
 | Triangulo| `ORDEN_AUTO`   |
-| R1       | `ORDEN_VOLVER` |
 | OPTIONS  | `ORDEN_RESET`  |
 
 | Estado          | Luz      |
@@ -234,24 +225,152 @@ joystick vibra en cada cambio:
 | `AUTO`          | violeta  |
 | `ERROR`, `SAFE` | roja     |
 
-Las ordenes propias del navegador (por ejemplo, largar) se definen junto con
-sus fases.
-
 ## Modo autonomo
 
 Para la FSM, `AUTO` es un estado donde manda el navegador. La FSM decide
-cuando se entra (`puede_auto`), cuando se sale (override, orden, falla,
-`AUTO_FIN`) y cuando hay que volver (fila 8). Todo lo demas es del
-navegador, que se desarrolla aparte:
+cuando se entra (`puede_auto`) y cuando se sale (orden, override, bateria
+baja, falla). Todo lo demas es del navegador: `nav_logic.c` (logica pura,
+con tests en la PC) y `nav_task.c` (el adaptador).
 
-- sus fases: esperar la largada quieto (y calibrar el bias del giroscopo),
-  buscar la isla, dar vueltas, volver a la base;
-- la orden de largar y sus condiciones;
-- el reflejo para no chocar la isla ni la pared;
-- avisar `AUTO_FALLA` si no puede seguir (por ejemplo, si no encuentra la
-  isla a tiempo o el reflejo dura demasiado).
+La mision: arrancar desde cualquier lugar del lago, encontrar la isla y dar
+la mayor cantidad posible de vueltas antihorarias a su alrededor, con la
+isla a la izquierda, sin chocarla. No termina sola: sigue hasta que el
+operador la corta o la bateria baja la pasa a `RC`. No vuelve a ninguna
+base.
 
-Las vueltas son en sentido antihorario, con la isla a la izquierda.
+### Que mide
+
+- **Rumbo**: el de la IMU (giroscopo integrado), acumulado sin envolver. Es
+  relativo al arranque: el navegador no necesita el norte.
+- **Recorrido**: de las RPM de los dos motores (encoder; si no hay, la
+  estimada con la curva) con `NAV_RPM_POR_MPS`. Tiene error de escala, y el
+  navegador esta hecho para tolerarlo.
+- **Sonar izquierdo** (`FSM_SONAR_IZQ`) y **delantero** (`FSM_SONAR_FRENTE`).
+  Cada uno mide cada 120 ms (se turnan de a 60 ms); el navegador usa solo
+  las mediciones nuevas para contar, no la ultima repetida. El sonar 3 no se
+  usa (`SONAR_3_ENABLED` en 0).
+
+### Fases
+
+| Fase            | Que hace                                                        |
+|-----------------|-----------------------------------------------------------------|
+| `giro_busqueda` | Gira una vuelta en el lugar y anota lo mas cercano adelante.    |
+| `apuntar`       | Se orienta hacia eso (si no vio nada, sigue derecho).           |
+| `avanzar`       | Va hacia alla en zigzag (el sonar no ve una pared muy oblicua) hasta tener algo a la izquierda o adelante. |
+| `alinear`       | Gira a estribor hasta dejar el objeto a la izquierda.           |
+| `seguir`        | Lo sigue a 0.7 m. Prueba de curvatura: si en 3 m el rumbo sube mas de 10 grados, gira alrededor de algo: es la isla. |
+| `localizar`     | Es la pared. Un filtro de Bayes compara el giro del rumbo con la firma de la pared hasta saber en que parte del borde esta. |
+| `cruzar_giro`, `cruzar` | En el centro de una zona de cruce (donde la isla queda cerca y de frente), gira 90 grados a estribor y va derecho hacia la isla. |
+| `vueltas`       | Sigue la isla y cuenta las vueltas con el rumbo acumulado (2 pi por vuelta). |
+
+Tambien en `seguir` se consulta el filtro: si ya sabe donde esta y lo medido
+encaja con la firma de la pared, cruza sin esperar la prueba de curvatura.
+
+En `vueltas` se verifica todo el tiempo que siga siendo la isla: alrededor
+de ella, 8 m de recorrido son unos 115 grados de giro; siguiendo una pared,
+nada o negativo. Si en los ultimos 8 m giro menos de 60 grados, no es la
+isla (era la pared, o siguio a un barco): vuelve a `localizar`. Las vueltas
+completas ya contadas se conservan.
+
+Siguiendo algo, si aparece un obstaculo adelante (a menos de 1 m) esquiva a
+estribor, y si esta a menos de 0.5 m deja de avanzar. Si pierde lo que
+seguia a la izquierda, gira hacia ese lado a buscarlo; si en 8 s no lo
+encuentra, vuelve a `giro_busqueda`.
+
+### La firma de la pared
+
+`esp32/include/mapa_ref.h` la genera `scripts/gen_mapa.py` a partir de
+`Lago.dxf` (en metros):
+
+```bash
+python scripts/gen_mapa.py            # escribe esp32/include/mapa_ref.h
+python scripts/gen_mapa.py --figura   # y una figura para revisarla
+```
+
+Es la trayectoria que hace el barco siguiendo la pared a 0.7 m, cada 10 cm:
+el giro del rumbo en los ultimos 2 m en cada punto (`MAPA_DPSI`) y donde
+conviene cruzar hacia la isla (`MAPA_CRUCE`, con la distancia en
+`MAPA_D_CRUCE`). Si cambia el mapa, hay que volver a generarla.
+
+### Fallas
+
+El navegador avisa `AUTO_FALLA` (y frena) si:
+
+| Falla          | Cuando                                                          |
+|----------------|-----------------------------------------------------------------|
+| `sin_hallazgo` | `NAV_FALLA_BUSQUEDA_S` (120 s) buscando sin enganchar nada a la izquierda. |
+| `bloqueado`    | algo adelante a menos de `NAV_BLOQUEO_M` (0.5 m) por mas de `NAV_BLOQUEO_S` (10 s). |
+| `busquedas`    | `NAV_FALLA_N_BUSQUEDAS` (3) busquedas seguidas que terminan sin llegar a seguir algo. |
+
+### Motores
+
+El navegador pide velocidad (m/s) y velocidad de giro (rad/s);
+`nav_ctrl_rpm()` las pasa a RPM de cada motor (A = izquierdo, B = derecho):
+
+- avance en lazo abierto: `v * NAV_RPM_POR_MPS` en los dos;
+- giro con el giroscopo: diferencia B - A = feedforward
+  (`w * NAV_RPM_POR_RADPS`) mas un PI sobre el error de velocidad de giro
+  (`NAV_KP_GIRO`, `NAV_KI_GIRO`, integrador hasta `NAV_I_GIRO_MAX`);
+- si un motor pasa `NAV_RPM_MAX`, se escalan los dos (se conserva el giro).
+
+Las RPM van por `fsm_task_motor()` con origen `NAVEGADOR`, cada 50 ms.
+
+Una RPM no nula por debajo del minimo de la curva (50) se sube al minimo,
+asi que los giros muy suaves salen a saltos. El PI de giro lo compensa en
+promedio.
+
+### Calibracion
+
+`NAV_RPM_POR_MPS` y `NAV_RPM_POR_RADPS` son **provisorias**: hay que medirlas
+en el agua con `scripts/calibrar_nav.py`, en `RC`:
+
+```bash
+# Proa a una pared a 3 m o mas; el sonar delantero mide cuanto se acerca.
+python scripts/calibrar_nav.py avance --rpm 70 90 110
+# En aguas libres; la IMU mide la velocidad de giro.
+python scripts/calibrar_nav.py giro --base 90 --dif 20 40 60
+```
+
+Cada uno graba en `datos/` y al final escribe el `#define` para `config.h`.
+Un CSV grabado se vuelve a analizar con `analizar <csv>`.
+
+### Validacion
+
+El navegador se valido en un simulador del lago (fuera del repo) con el
+mismo `nav_logic.c`, la temporizacion de los sonares del firmware, sonares
+con cono, fallas, ecos espurios y rebote en paredes oblicuas, error de
+escala en la odometria y deriva. En 40 corridas de 10 minutos desde puntos
+al azar:
+
+| Escenario   | Llega a la isla | Mediana | Choques | Vueltas (media) |
+|-------------|-----------------|---------|---------|-----------------|
+| normal      | 39/40           | 127 s   | 0       | 5.1             |
+| intermedio (mas fallas, odometria +-20 %) | 39/40 | 150 s | 0 | 3.8     |
+| odometria +-40 %                          | 37/40 | 223 s | 2 | 3.3     |
+| adverso (sonar que no ve mas alla de 30 grados de incidencia, deriva fuerte) | 24/40 | 201 s | 19 | 1.6 |
+
+Con 3 barcos que se mueven al azar (escenario normal) llega a la isla en
+39/40, pero las vueltas bajan a 2.2 de media: cuando un barco se cruza entre
+el barco y la isla, el navegador lo sigue, lo descarta y vuelve a
+`localizar`, y ahi deja de contar vueltas hasta encontrar la isla de nuevo.
+
+### Que publica
+
+`barco/nav/estado` cada `NAV_PUBLICAR_MS` mientras esta en `AUTO` (formato en
+`COMMS.md`). Cada cambio de fase se loguea con `ESP_LOGI`.
+
+### Constantes en `config.h`
+
+| Constante                | Que es                                          |
+|--------------------------|-------------------------------------------------|
+| `NAV_PERIOD_MS`          | periodo del navegador (50 ms)                   |
+| `NAV_PUBLICAR_MS`        | periodo de `barco/nav/estado`                   |
+| `NAV_V_CRUCERO`          | velocidad siguiendo la pared o la isla (0.3 m/s) |
+| `NAV_FALLA_*`, `NAV_BLOQUEO_*` | fallas del navegador                      |
+| `NAV_RPM_POR_MPS`        | RPM por m/s de avance (provisoria)              |
+| `NAV_RPM_POR_RADPS`      | diferencia de RPM por rad/s de giro (provisoria) |
+| `NAV_KP_GIRO`, `NAV_KI_GIRO`, `NAV_I_GIRO_MAX` | PI de giro                |
+| `NAV_RPM_MAX`            | tope de RPM de cada motor                       |
 
 ## Registro de transiciones
 
@@ -265,12 +384,9 @@ Cada transicion:
   llena, se pisa la mas vieja; un contador cuenta todas las transiciones
   desde el arranque, para saber cuantas se perdieron.
 
-Cada registro tiene `{t_ms, desde, hacia, evento, origen, causa, accion}`.
-Un pedido de volver queda como una transicion de `AUTO` a `AUTO` con
-`accion = volver`.
+Cada registro tiene `{t_ms, desde, hacia, evento, origen, causa}`.
 
-El estado actual (y si hay un pedido de volver) se publica retenido en
-`barco/fsm/estado`.
+El estado actual se publica retenido en `barco/fsm/estado`.
 
 ## Implementacion
 
@@ -278,17 +394,16 @@ El estado actual (y si hay un pedido de volver) se publica retenido en
   (`tests/test_fsm_logic.c`). Recibe un evento y las entradas, devuelve el
   estado nuevo y las salidas. No bloquea nunca.
 - **La tabla de transiciones** es un arreglo `static const` de filas
-  `{desde, evento, guarda, hacia, causa, accion}`, donde `desde` es una
+  `{desde, evento, guarda, hacia, causa}`, donde `desde` es una
   mascara de estados. En el ESP32 queda en flash, no en RAM. La busqueda es
   lineal: con ~20 filas a 50 Hz no se nota. Un test verifica que no haya dos
   filas para el mismo estado y evento.
 - **Las acciones** de la columna "Accion" son acciones de entrada al estado
-  nuevo y las ejecuta la task (o el navegador) al ver la transicion. La
-  tabla solo guarda la causa al entrar a `ERROR` o `SAFE` y el pedido de
-  volver.
+  nuevo y las ejecuta la task al ver la transicion. La tabla solo guarda la
+  causa al entrar a `ERROR` o `SAFE`.
 - **`fsm_procesar()`** recibe todos los eventos de un tick, los aplica con
-  la prioridad de arriba y devuelve las transiciones que hubo, para que la
-  task las registre y las publique. `fsm_registro_*` es el buffer circular.
+  la prioridad de arriba y devuelve la transicion que hubo (si hubo), para
+  que la task la registre y la publique. `fsm_registro_*` es el buffer circular.
 - **`fsm_flancos()`**, **`fsm_autotest()`** y **`fsm_arbitrar()`** tambien
   son logica pura: los
   flancos de las condiciones y la decision del autotest se prueban en la PC.

@@ -100,7 +100,6 @@ static const struct {
     { "rc",     FSM_EV_ORDEN_RC },
     { "idle",   FSM_EV_ORDEN_IDLE },
     { "auto",   FSM_EV_ORDEN_AUTO },
-    { "volver", FSM_EV_ORDEN_VOLVER },
     { "estop",  FSM_EV_ORDEN_ESTOP },
     { "reset",  FSM_EV_ORDEN_RESET },
 };

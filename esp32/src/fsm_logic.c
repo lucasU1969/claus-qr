@@ -36,14 +36,6 @@ static bool g_puede_auto(const fsm_t *f, const fsm_evento_t *ev,
     return fsm_puede_auto(in);
 }
 
-// Pedir volver una sola vez: las repeticiones no generan otra transicion.
-static bool g_no_volviendo(const fsm_t *f, const fsm_evento_t *ev,
-                           const fsm_entradas_t *in)
-{
-    (void)ev; (void)in;
-    return !f->volver;
-}
-
 // Despues de una falla de sistema no hay reset: hay que reiniciar el ESP32.
 static bool g_reset_permitido(const fsm_t *f, const fsm_evento_t *ev,
                               const fsm_entradas_t *in)
@@ -52,7 +44,7 @@ static bool g_reset_permitido(const fsm_t *f, const fsm_evento_t *ev,
     return f->causa != FSM_CAUSA_SISTEMA;
 }
 
-#define NADA   FSM_CAUSA_NINGUNA, FSM_ACC_NINGUNA
+#define NADA   FSM_CAUSA_NINGUNA
 
 // Los numeros de fila son los de FSM.md. La primera fila que coincide gana,
 // pero no hay dos filas para el mismo estado y evento (lo verifica el test).
@@ -61,49 +53,43 @@ static const fsm_fila_t TABLA[] = {
     // 1-2: autotest
     { B(FSM_INIT), FSM_EV_AUTOTEST_OK,    NULL, FSM_IDLE, NADA },
     { B(FSM_INIT), FSM_EV_AUTOTEST_FALLA, NULL, FSM_ERROR,
-      FSM_CAUSA_SISTEMA, FSM_ACC_NINGUNA },
+      FSM_CAUSA_SISTEMA },
 
     // 3-6: IDLE, RC y entrada a AUTO
     { B(FSM_IDLE), FSM_EV_ORDEN_RC, g_puede_rc, FSM_RC, NADA },
     { B(FSM_IDLE) | B(FSM_RC), FSM_EV_ORDEN_AUTO, g_puede_auto, FSM_AUTO, NADA },
     { B(FSM_RC) | B(FSM_AUTO), FSM_EV_ORDEN_IDLE, NULL, FSM_IDLE, NADA },
     { B(FSM_RC), FSM_EV_ENLACES_PERDIDOS, NULL, FSM_ERROR,
-      FSM_CAUSA_ENLACE, FSM_ACC_NINGUNA },
+      FSM_CAUSA_ENLACE },
 
     // 7: tomar el control desde AUTO, siempre
     { B(FSM_AUTO), FSM_EV_OVERRIDE, NULL, FSM_RC, NADA },
     { B(FSM_AUTO), FSM_EV_ORDEN_RC, NULL, FSM_RC, NADA },
 
-    // 8: volver a la base. No cambia de estado: se lo pide al navegador.
-    { B(FSM_AUTO), FSM_EV_BAT_BAJA, g_no_volviendo, FSM_AUTO,
-      FSM_CAUSA_NINGUNA, FSM_ACC_VOLVER },
-    { B(FSM_AUTO), FSM_EV_ORDEN_VOLVER, g_no_volviendo, FSM_AUTO,
-      FSM_CAUSA_NINGUNA, FSM_ACC_VOLVER },
-    { B(FSM_AUTO), FSM_EV_ENLACES_PERDIDOS, g_no_volviendo, FSM_AUTO,
-      FSM_CAUSA_NINGUNA, FSM_ACC_VOLVER },
+    // 8: con bateria baja el operador trae el barco: a RC.
+    { B(FSM_AUTO), FSM_EV_BAT_BAJA, NULL, FSM_RC, NADA },
 
-    // 9-10: el navegador termina o no puede seguir
-    { B(FSM_AUTO), FSM_EV_AUTO_FIN, NULL, FSM_IDLE, NADA },
+    // 9: el navegador no puede seguir
     { B(FSM_AUTO), FSM_EV_AUTO_FALLA, NULL, FSM_ERROR,
-      FSM_CAUSA_AUTONOMO, FSM_ACC_NINGUNA },
+      FSM_CAUSA_AUTONOMO },
 
-    // 11-12: fallas
+    // 10-11: fallas
     { B(FSM_AUTO), FSM_EV_FALLA_SENSOR, NULL, FSM_ERROR,
-      FSM_CAUSA_SENSOR, FSM_ACC_NINGUNA },
+      FSM_CAUSA_SENSOR },
     { GRUPO_OPERANDO, FSM_EV_BAT_CRITICA, NULL, FSM_ERROR,
-      FSM_CAUSA_BATERIA, FSM_ACC_NINGUNA },
+      FSM_CAUSA_BATERIA },
 
-    // 13: una falla de sistema pisa cualquier otra causa, tambien en ERROR y
+    // 12: una falla de sistema pisa cualquier otra causa, tambien en ERROR y
     // en SAFE: si no, un reset la dejaria pasar.
     { TODOS, FSM_EV_FALLA_SISTEMA, NULL, FSM_ERROR,
-      FSM_CAUSA_SISTEMA, FSM_ACC_NINGUNA },
+      FSM_CAUSA_SISTEMA },
 
-    // 14: parada de emergencia. No desde ERROR ni SAFE: ya estan parados y
+    // 13: parada de emergencia. No desde ERROR ni SAFE: ya estan parados y
     // pisaria la causa de la falla.
     { (uint16_t)(TODOS & ~(B(FSM_ERROR) | B(FSM_SAFE))), FSM_EV_ORDEN_ESTOP,
-      NULL, FSM_SAFE, FSM_CAUSA_ESTOP, FSM_ACC_NINGUNA },
+      NULL, FSM_SAFE, FSM_CAUSA_ESTOP },
 
-    // 15-16: salida de ERROR y de SAFE
+    // 14-15: salida de ERROR y de SAFE
     { B(FSM_ERROR), FSM_EV_TICK, NULL, FSM_SAFE, NADA },
     { B(FSM_SAFE), FSM_EV_ORDEN_RESET, g_reset_permitido, FSM_IDLE, NADA },
 };
@@ -119,7 +105,7 @@ const fsm_fila_t *fsm_tabla(unsigned *n)
 void fsm_init(fsm_t *f, uint32_t now_ms)
 {
     *f = (fsm_t){ .estado = FSM_INIT, .causa = FSM_CAUSA_NINGUNA,
-                  .volver = false, .desde_ms = now_ms };
+                  .desde_ms = now_ms };
 }
 
 bool fsm_step(fsm_t *f, const fsm_evento_t *ev, const fsm_entradas_t *in,
@@ -136,9 +122,7 @@ bool fsm_step(fsm_t *f, const fsm_evento_t *ev, const fsm_entradas_t *in,
         if (r->hacia != desde) {
             f->estado   = r->hacia;
             f->desde_ms = now_ms;
-            f->volver   = false;      // el pedido vale solo dentro de un AUTO
         }
-        if (r->accion == FSM_ACC_VOLVER) f->volver = true;
 
         // La causa se fija al entrar a ERROR o a SAFE con una fila que la
         // trae (la que va de ERROR a SAFE la conserva) y se borra al salir.
@@ -152,7 +136,6 @@ bool fsm_step(fsm_t *f, const fsm_evento_t *ev, const fsm_entradas_t *in,
             *tr = (fsm_transicion_t){
                 .t_ms = now_ms, .desde = desde, .hacia = f->estado,
                 .evento = ev->tipo, .origen = ev->origen, .causa = f->causa,
-                .accion = r->accion,
             };
         }
         return true;
@@ -184,12 +167,9 @@ unsigned fsm_procesar(fsm_t *f, const fsm_evento_t *evs, unsigned n_evs,
     for (int p = 0; p < N_PRIORIDADES; p++) {
         for (unsigned i = 0; i < n_evs; i++) {
             if (prioridad(evs[i].tipo) != p) continue;
-            fsm_transicion_t tr;
-            if (!fsm_step(f, &evs[i], in, now_ms, &tr)) continue;
-            // Pedir volver solo pasa una vez por AUTO (la guarda lo
-            // impide despues), asi que no se llena out[] de mas.
-            if (n_out < FSM_MAX_TR_TICK) out[n_out++] = tr;
-            if (tr.accion != FSM_ACC_VOLVER) return n_out;
+            if (fsm_step(f, &evs[i], in, now_ms, &out[n_out])) {
+                return ++n_out;
+            }
         }
     }
     return n_out;
@@ -293,6 +273,10 @@ fsm_arb_t fsm_arbitrar(fsm_arbitro_t *a, fsm_estado_t estado,
         fsm_arbitro_init(a);
         return FSM_ARB_APLICAR;
     }
+    // El navegador manda solo en AUTO, y en AUTO solo el navegador.
+    if (origen == FSM_ORIGEN_NAVEGADOR) {
+        return estado == FSM_AUTO ? FSM_ARB_APLICAR : FSM_ARB_DESCARTAR;
+    }
     if (estado != FSM_RC) return FSM_ARB_DESCARTAR;
 
     if (origen == FSM_ORIGEN_JOYSTICK) {
@@ -351,7 +335,6 @@ const char *fsm_ev_name(fsm_ev_t e)
         [FSM_EV_ORDEN_RC] = "ORDEN_RC",
         [FSM_EV_ORDEN_IDLE] = "ORDEN_IDLE",
         [FSM_EV_ORDEN_AUTO] = "ORDEN_AUTO",
-        [FSM_EV_ORDEN_VOLVER] = "ORDEN_VOLVER",
         [FSM_EV_ORDEN_ESTOP] = "ORDEN_ESTOP",
         [FSM_EV_ORDEN_RESET] = "ORDEN_RESET",
         [FSM_EV_OVERRIDE] = "OVERRIDE",
@@ -362,7 +345,6 @@ const char *fsm_ev_name(fsm_ev_t e)
         [FSM_EV_FALLA_SENSOR] = "FALLA_SENSOR",
         [FSM_EV_FALLA_SISTEMA] = "FALLA_SISTEMA",
         [FSM_EV_ENLACES_PERDIDOS] = "ENLACES_PERDIDOS",
-        [FSM_EV_AUTO_FIN] = "AUTO_FIN",
         [FSM_EV_AUTO_FALLA] = "AUTO_FALLA",
     };
     return (unsigned)e < FSM_N_EVENTOS ? N[e] : "?";
@@ -374,6 +356,7 @@ const char *fsm_origen_name(fsm_origen_t o)
     case FSM_ORIGEN_INTERNO:  return "interno";
     case FSM_ORIGEN_JOYSTICK: return "joystick";
     case FSM_ORIGEN_MQTT:     return "mqtt";
+    case FSM_ORIGEN_NAVEGADOR: return "navegador";
     }
     return "?";
 }

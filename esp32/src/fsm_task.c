@@ -176,10 +176,9 @@ static void publicar_estado(uint32_t t)
 {
     char msg[160];
     int n = snprintf(msg, sizeof msg,
-        "{\"estado\":\"%s\",\"causa\":\"%s\",\"volver\":%s,"
+        "{\"estado\":\"%s\",\"causa\":\"%s\","
         "\"desde_ms\":%lu,\"t_ms\":%lu}",
         fsm_estado_name(s_fsm.estado), fsm_causa_name(s_fsm.causa),
-        s_fsm.volver ? "true" : "false",
         (unsigned long)s_fsm.desde_ms, (unsigned long)t);
     if (n <= 0 || n >= (int)sizeof msg) return;
     // Si no hay broker queda pendiente y se manda al reconectar: el retenido
@@ -194,24 +193,21 @@ static int transicion_json(char *dst, size_t size, const fsm_transicion_t *tr,
 {
     return snprintf(dst, size,
         "{\"n\":%lu,\"t_ms\":%lu,\"desde\":\"%s\",\"hacia\":\"%s\","
-        "\"evento\":\"%s\",\"origen\":\"%s\",\"causa\":\"%s\","
-        "\"accion\":\"%s\"}",
+        "\"evento\":\"%s\",\"origen\":\"%s\",\"causa\":\"%s\"}",
         (unsigned long)n, (unsigned long)tr->t_ms,
         fsm_estado_name(tr->desde), fsm_estado_name(tr->hacia),
         fsm_ev_name(tr->evento), fsm_origen_name(tr->origen),
-        fsm_causa_name(tr->causa),
-        tr->accion == FSM_ACC_VOLVER ? "volver" : "ninguna");
+        fsm_causa_name(tr->causa));
 }
 
 static void registrar(const fsm_transicion_t *tr)
 {
     fsm_registro_agregar(&s_registro, tr);
 
-    const char *accion = tr->accion == FSM_ACC_VOLVER ? " (pide volver)" : "";
-    ESP_LOGI(TAG, "%s -> %s por %s (%s) causa=%s%s",
+    ESP_LOGI(TAG, "%s -> %s por %s (%s) causa=%s",
              fsm_estado_name(tr->desde), fsm_estado_name(tr->hacia),
              fsm_ev_name(tr->evento), fsm_origen_name(tr->origen),
-             fsm_causa_name(tr->causa), accion);
+             fsm_causa_name(tr->causa));
 
     char msg[200];
     int n = transicion_json(msg, sizeof msg, tr, s_registro.total);

@@ -11,7 +11,7 @@
 #include "config.h"
 
 // AUTO es un solo estado: sus fases (esperar la largada, buscar la isla, dar
-// vueltas, volver) son del navegador, no de la FSM.
+// vueltas) son del navegador (nav_logic.h), no de la FSM.
 typedef enum {
     FSM_INIT = 0,
     FSM_IDLE,
@@ -27,7 +27,6 @@ typedef enum {
     FSM_EV_ORDEN_RC,
     FSM_EV_ORDEN_IDLE,
     FSM_EV_ORDEN_AUTO,
-    FSM_EV_ORDEN_VOLVER,
     FSM_EV_ORDEN_ESTOP,
     FSM_EV_ORDEN_RESET,
     FSM_EV_OVERRIDE,          // un stick paso el umbral
@@ -38,8 +37,7 @@ typedef enum {
     FSM_EV_FALLA_SENSOR,
     FSM_EV_FALLA_SISTEMA,
     FSM_EV_ENLACES_PERDIDOS,
-    FSM_EV_AUTO_FIN,          // el navegador llego a la base
-    FSM_EV_AUTO_FALLA,        // el navegador no puede seguir (timeout, reflejo)
+    FSM_EV_AUTO_FALLA,        // el navegador no puede seguir (ver nav_logic.h)
     FSM_N_EVENTOS,
 } fsm_ev_t;
 
@@ -47,6 +45,7 @@ typedef enum {
     FSM_ORIGEN_INTERNO = 0,
     FSM_ORIGEN_JOYSTICK,
     FSM_ORIGEN_MQTT,
+    FSM_ORIGEN_NAVEGADOR,     // comandos de motor del modo autonomo
 } fsm_origen_t;
 
 // Por que el barco esta en ERROR o en SAFE.
@@ -59,12 +58,6 @@ typedef enum {
     FSM_CAUSA_AUTONOMO,
     FSM_CAUSA_SISTEMA,
 } fsm_causa_t;
-
-// Lo que hace una fila ademas de cambiar de estado.
-typedef enum {
-    FSM_ACC_NINGUNA = 0,
-    FSM_ACC_VOLVER,           // pedirle al navegador que vuelva a la base
-} fsm_accion_t;
 
 // Quien comanda los motores en cada estado.
 typedef enum {
@@ -92,12 +85,11 @@ typedef struct {
 typedef struct {
     fsm_estado_t estado;
     fsm_causa_t  causa;           // vale en ERROR y en SAFE
-    bool         volver;          // en AUTO: el navegador tiene que volver
     uint32_t     desde_ms;        // cuando se entro al estado actual
 } fsm_t;
 
 // Lo que paso en un fsm_step que aplico una fila: para el registro. desde y
-// hacia son iguales cuando la fila no cambia de estado (pedir volver).
+// hacia son iguales solo con una falla de sistema estando en ERROR.
 typedef struct {
     uint32_t     t_ms;
     fsm_estado_t desde;
@@ -105,7 +97,6 @@ typedef struct {
     fsm_ev_t     evento;
     fsm_origen_t origen;
     fsm_causa_t  causa;
-    fsm_accion_t accion;
 } fsm_transicion_t;
 
 // Una fila de la tabla de transiciones. desde es una mascara de estados
@@ -122,7 +113,6 @@ typedef struct {
     fsm_guarda_t guarda;
     fsm_estado_t hacia;
     fsm_causa_t  causa;
-    fsm_accion_t accion;
 } fsm_fila_t;
 
 // La tabla, para los tests (que no haya dos filas para el mismo estado y
@@ -139,11 +129,10 @@ bool fsm_step(fsm_t *f, const fsm_evento_t *ev, const fsm_entradas_t *in,
 
 // Procesa los eventos de un tick, en orden de prioridad: ORDEN_ESTOP >
 // FALLA_SISTEMA > BAT_CRITICA > FALLA_SENSOR > OVERRIDE > el resto, en orden
-// de llegada. El primero que aplica una fila gana y los demas se descartan,
-// salvo que esa fila solo pida volver: ahi se sigue con los siguientes, para
-// no perder, por ejemplo, un AUTO_FIN del mismo tick. Por eso hay a lo sumo
-// dos transiciones por tick; quedan en out[] y se devuelve cuantas.
-#define FSM_MAX_TR_TICK  2
+// de llegada. El primero que aplica una fila gana y los demas se descartan:
+// a lo sumo una transicion por tick. Queda en out[] y se devuelve cuantas
+// hubo (0 o 1).
+#define FSM_MAX_TR_TICK  1
 
 unsigned fsm_procesar(fsm_t *f, const fsm_evento_t *evs, unsigned n_evs,
                       const fsm_entradas_t *in, uint32_t now_ms,
@@ -240,11 +229,12 @@ typedef enum {
 
 void fsm_arbitro_init(fsm_arbitro_t *a);
 
-// Un comando de motor de origen JOYSTICK o MQTT. es_stop: el comando es la
+// Un comando de motor de origen JOYSTICK, MQTT o NAVEGADOR. es_stop: el comando es la
 // parada ({"stop":true}), que se acepta siempre. joy_activo: con origen
 // JOYSTICK, si algun stick esta fuera de la zona muerta.
-//   - Fuera de RC, se descarta.
-//   - En RC manda el joystick mientras tenga un stick movido; si no, MQTT.
+//   - El navegador (origen NAVEGADOR) manda solo en AUTO.
+//   - El joystick y MQTT, solo en RC: manda el joystick mientras tenga un
+//     stick movido; si no, MQTT.
 //   - Cuando el joystick vuelve al reposo, FRENAR una vez: si no, el ultimo
 //     comando seguiria hasta el timeout de los motores.
 fsm_arb_t fsm_arbitrar(fsm_arbitro_t *a, fsm_estado_t estado,

@@ -22,7 +22,7 @@ bool tune_parse(const char *data, size_t len, motor_tune_t *out);
 
 // JSON de grupo/fsm/cmd: una orden para la maquina de estados, o el pedido
 // del registro de transiciones. Una sola clave, "orden", con un string:
-//   "rc", "idle", "auto", "volver", "estop", "reset"  -> FSM_EV_ORDEN_*
+//   "rc", "idle", "auto", "estop", "reset"  -> FSM_EV_ORDEN_*
 //   "registro"                                        -> publicar el registro
 // Cualquier otra cosa se rechaza (todo o nada, como los demas).
 typedef enum {

@@ -112,7 +112,7 @@
 // 1 = conectado.
 #define SONAR_1_ENABLED        1
 #define SONAR_2_ENABLED        1
-#define SONAR_3_ENABLED        1
+#define SONAR_3_ENABLED        0
 
 // Calibracion de cada sensor: mm = medido * SCALE + OFFSET_MM, aplicada a
 // cada medicion valida. Los dos valores salen de
@@ -249,3 +249,33 @@
 // no, espera esto para darle tiempo a los reintentos (la IMU tarda ~1 s en
 // calibrar el giroscopo).
 #define FSM_AUTOTEST_MS        3000
+
+// ---- Navegador del modo autonomo ("Modo autonomo" en FSM.md) ----
+
+// Periodo del navegador (20 Hz) y de barco/nav/estado.
+#define NAV_PERIOD_MS          50
+#define NAV_PUBLICAR_MS        200
+
+// Velocidad de crucero siguiendo la pared o la isla (m/s). Las ganancias del
+// navegador se validaron en el simulador con 0.3.
+#define NAV_V_CRUCERO          0.3f
+
+// Fallas del navegador (FSM_EV_AUTO_FALLA).
+#define NAV_FALLA_BUSQUEDA_S   120.0f  // buscando sin enganchar nada
+#define NAV_BLOQUEO_M          0.5f    // algo adelante mas cerca que esto...
+#define NAV_BLOQUEO_S          10.0f   // ... durante mas que esto
+#define NAV_FALLA_N_BUSQUEDAS  3       // busquedas seguidas sin exito
+
+// De velocidad y giro a RPM (nav_ctrl_rpm). PROVISORIOS: medirlos con
+// scripts/calibrar_nav.py (ver "Calibracion" en FSM.md).
+//   NAV_RPM_POR_MPS    RPM de los dos motores por m/s de avance.
+//   NAV_RPM_POR_RADPS  diferencia de RPM (B - A) por rad/s de giro.
+#define NAV_RPM_POR_MPS        300.0f
+#define NAV_RPM_POR_RADPS      60.0f
+// PI sobre el error de velocidad de giro (giroscopo), en RPM de diferencia.
+#define NAV_KP_GIRO            30.0f   // RPM por rad/s
+#define NAV_KI_GIRO            30.0f   // RPM por rad
+#define NAV_I_GIRO_MAX         60.0f
+// Tope de RPM de cada motor (la curva llega a ~128).
+#define NAV_RPM_MAX            120.0f
+

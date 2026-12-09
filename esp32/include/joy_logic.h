@@ -14,10 +14,9 @@ enum {
     JOY_BTN_CIRCULO  = 1u << 1,   //           -> ORDEN_IDLE
     JOY_BTN_PS       = 1u << 2,   //           -> ORDEN_ESTOP
     JOY_BTN_TRIANG   = 1u << 3,   // triangulo -> ORDEN_AUTO
-    JOY_BTN_R1       = 1u << 4,   //           -> ORDEN_VOLVER
-    JOY_BTN_OPTIONS  = 1u << 5,   //           -> ORDEN_RESET
+    JOY_BTN_OPTIONS  = 1u << 4,   //           -> ORDEN_RESET
 };
-#define JOY_N_BOTONES  6
+#define JOY_N_BOTONES  5
 
 typedef struct {
     float    lx, ly;     // stick izquierdo, -1..1. y > 0 = hacia adelante

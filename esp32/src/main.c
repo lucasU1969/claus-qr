@@ -36,6 +36,7 @@
 #include "telemetria.h"
 #include "joystick.h"
 #include "fsm_task.h"
+#include "nav_task.h"
 
 static const char *TAG = "barco";
 
@@ -65,6 +66,7 @@ void app_main(void)
     // Al final: lee a todos los anteriores. El autotest les da tiempo a
     // arrancar.
     fsm_task_start();
+    nav_task_start();
     joystick_start();
 
     // Todo corre en sus tasks: app_main termina y libera su stack.

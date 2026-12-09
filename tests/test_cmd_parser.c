@@ -71,7 +71,6 @@ static bool test_fsm_cmd(void)
         { "{\"orden\":\"rc\"}",     FSM_EV_ORDEN_RC },
         { "{\"orden\":\"idle\"}",   FSM_EV_ORDEN_IDLE },
         { "{\"orden\":\"auto\"}",   FSM_EV_ORDEN_AUTO },
-        { "{\"orden\":\"volver\"}", FSM_EV_ORDEN_VOLVER },
         { "{\"orden\":\"estop\"}",  FSM_EV_ORDEN_ESTOP },
         { " { \"orden\" : \"reset\" } ", FSM_EV_ORDEN_RESET },
     };
@@ -90,6 +89,7 @@ static bool test_fsm_cmd(void)
         "", "{}", "[\"estop\"]", "\"estop\"", "{\"orden\":\"estop\"",
         "{\"orden\":\"ESTOP\"}",                 // distingue mayusculas
         "{\"orden\":\"parar\"}", "{\"orden\":\"\"}",
+        "{\"orden\":\"volver\"}",                // ya no existe
         "{\"orden\":\"rc \"}",
         "{\"Orden\":\"rc\"}", "{\"cmd\":\"rc\"}",
         "{\"orden\":1}", "{\"orden\":null}", "{\"orden\":true}",

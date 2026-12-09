@@ -28,6 +28,7 @@
 #define TOPIC_FSM_EVENTO   TOPIC_PREFIX "/fsm/evento"
 #define TOPIC_FSM_REGISTRO TOPIC_PREFIX "/fsm/registro"
 #define TOPIC_CONEXION     TOPIC_PREFIX "/conexion"
+#define TOPIC_NAV_ESTADO   TOPIC_PREFIX "/nav/estado"
 
 #include <stdbool.h>
 

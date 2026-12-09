@@ -67,19 +67,12 @@ static void test_tabla(void)
         assert((unsigned)t[i].hacia < FSM_N_ESTADOS);
         evento_usado[t[i].evento] = true;
 
-        // Pedir volver: solo en AUTO y sin cambiar de estado. Cualquier otra
-        // fila cambia de estado (salvo una falla de sistema estando en
-        // ERROR, que solo cambia la causa).
-        if (t[i].accion == FSM_ACC_VOLVER) {
-            assert(t[i].desde == FSM_BIT(FSM_AUTO) && t[i].hacia == FSM_AUTO);
-            assert(t[i].causa == FSM_CAUSA_NINGUNA);
-        } else {
-            assert(t[i].accion == FSM_ACC_NINGUNA);
-            if (t[i].evento != FSM_EV_FALLA_SISTEMA) {
-                assert(!(t[i].desde & FSM_BIT(t[i].hacia)));
-            }
-            con_salida |= t[i].desde;
+        // Toda fila cambia de estado, salvo una falla de sistema estando en
+        // ERROR, que solo cambia la causa.
+        if (t[i].evento != FSM_EV_FALLA_SISTEMA) {
+            assert(!(t[i].desde & FSM_BIT(t[i].hacia)));
         }
+        con_salida |= t[i].desde;
 
         // Se entra a ERROR siempre con una causa. A SAFE, con causa salvo
         // desde ERROR (que conserva la suya). A los demas, sin causa.
@@ -119,7 +112,7 @@ static void test_recorridos(void)
 
     fsm_init(&f, 5);
     assert(f.estado == FSM_INIT && f.causa == FSM_CAUSA_NINGUNA);
-    assert(!f.volver && f.desde_ms == 5);
+    assert(f.desde_ms == 5);
 
     // Un evento sin fila no cambia nada y no toca el registro.
     fsm_transicion_t tr;
@@ -136,7 +129,7 @@ static void test_recorridos(void)
     assert(f.estado == FSM_IDLE && f.desde_ms == 200);
     assert(tr.t_ms == 200 && tr.desde == FSM_INIT && tr.hacia == FSM_IDLE);
     assert(tr.evento == FSM_EV_AUTOTEST_OK && tr.origen == FSM_ORIGEN_INTERNO);
-    assert(tr.causa == FSM_CAUSA_NINGUNA && tr.accion == FSM_ACC_NINGUNA);
+    assert(tr.causa == FSM_CAUSA_NINGUNA);
     ev = (fsm_evento_t){ FSM_EV_ORDEN_RC, FSM_ORIGEN_MQTT };
     assert(fsm_step(&f, &ev, &ok, 300, NULL));   // tr NULL vale
     assert(f.estado == FSM_RC);
@@ -144,64 +137,43 @@ static void test_recorridos(void)
     // RC <-> IDLE
     assert(ev_joy(&f, FSM_EV_ORDEN_IDLE, &ok) && f.estado == FSM_IDLE);
 
-    // AUTO desde IDLE y desde RC; el navegador termina en la base.
+    // AUTO desde IDLE y desde RC; se sale con una orden.
     assert(ev_joy(&f, FSM_EV_ORDEN_AUTO, &ok) && f.estado == FSM_AUTO);
     assert(fsm_motores(f.estado) == FSM_MOTORES_NAVEGADOR);
-    assert(ev_int(&f, FSM_EV_AUTO_FIN, &ok) && f.estado == FSM_IDLE);
+    assert(ev_joy(&f, FSM_EV_ORDEN_IDLE, &ok) && f.estado == FSM_IDLE);
     llevar_a(&f, FSM_RC);
     assert(ev_joy(&f, FSM_EV_ORDEN_AUTO, &ok) && f.estado == FSM_AUTO);
 
     // Los eventos del navegador solo valen en AUTO.
     llevar_a(&f, FSM_IDLE);
-    assert(!ev_int(&f, FSM_EV_AUTO_FIN, &ok) && f.estado == FSM_IDLE);
     assert(!ev_int(&f, FSM_EV_AUTO_FALLA, &ok) && f.estado == FSM_IDLE);
     llevar_a(&f, FSM_RC);
     assert(!ev_int(&f, FSM_EV_AUTO_FALLA, &ok) && f.estado == FSM_RC);
 }
 
-static void test_volver(void)
+static void test_bateria_y_enlaces(void)
 {
     const fsm_entradas_t ok = todo_ok();
-    const fsm_ev_t motivos[] = { FSM_EV_BAT_BAJA, FSM_EV_ORDEN_VOLVER,
-                                 FSM_EV_ENLACES_PERDIDOS };
     fsm_t f;
 
-    for (unsigned i = 0; i < 3; i++) {
-        llevar_a(&f, FSM_AUTO);
-        assert(!f.volver);
-        uint32_t desde = f.desde_ms;
-        fsm_transicion_t tr;
-        fsm_evento_t ev = { motivos[i], FSM_ORIGEN_INTERNO };
-        assert(fsm_step(&f, &ev, &ok, 9999, &tr));
-        // Sigue en AUTO, con el pedido, y queda registrado.
-        assert(f.estado == FSM_AUTO && f.volver && f.desde_ms == desde);
-        assert(tr.desde == FSM_AUTO && tr.hacia == FSM_AUTO);
-        assert(tr.evento == motivos[i] && tr.accion == FSM_ACC_VOLVER);
-        // Repetir el pedido (u otro motivo) no genera otra transicion.
-        for (unsigned j = 0; j < 3; j++) {
-            assert(!ev_int(&f, motivos[j], &ok));
-            assert(f.estado == FSM_AUTO && f.volver);
-        }
-        // Al llegar a la base, a IDLE sin el pedido.
-        assert(ev_int(&f, FSM_EV_AUTO_FIN, &ok));
-        assert(f.estado == FSM_IDLE && !f.volver);
-        // Y en un AUTO nuevo arranca sin pedido.
-        assert(ev_joy(&f, FSM_EV_ORDEN_AUTO, &ok) && !f.volver);
-    }
+    // Bateria baja en AUTO: a RC, para que el operador traiga el barco.
+    llevar_a(&f, FSM_AUTO);
+    fsm_transicion_t tr;
+    fsm_evento_t ev = { FSM_EV_BAT_BAJA, FSM_ORIGEN_INTERNO };
+    assert(fsm_step(&f, &ev, &ok, 9999, &tr));
+    assert(f.estado == FSM_RC && f.desde_ms == 9999);
+    assert(tr.desde == FSM_AUTO && tr.hacia == FSM_RC);
+    assert(fsm_motores(f.estado) == FSM_MOTORES_RC);
+    // En RC, IDLE o INIT, bateria baja solo avisa.
+    assert(!ev_int(&f, FSM_EV_BAT_BAJA, &ok) && f.estado == FSM_RC);
+    llevar_a(&f, FSM_IDLE);
+    assert(!ev_int(&f, FSM_EV_BAT_BAJA, &ok) && f.estado == FSM_IDLE);
+    llevar_a(&f, FSM_INIT);
+    assert(!ev_int(&f, FSM_EV_BAT_BAJA, &ok) && f.estado == FSM_INIT);
 
-    // Salir de AUTO por cualquier lado borra el pedido.
-    llevar_a(&f, FSM_AUTO); ev_int(&f, FSM_EV_BAT_BAJA, &ok);
-    assert(ev_joy(&f, FSM_EV_OVERRIDE, &ok) && f.estado == FSM_RC && !f.volver);
-    llevar_a(&f, FSM_AUTO); ev_int(&f, FSM_EV_BAT_BAJA, &ok);
-    assert(ev_int(&f, FSM_EV_FALLA_SENSOR, &ok) && !f.volver);
-    llevar_a(&f, FSM_AUTO); ev_int(&f, FSM_EV_BAT_BAJA, &ok);
-    assert(ev_joy(&f, FSM_EV_ORDEN_ESTOP, &ok) && !f.volver);
-
-    // Fuera de AUTO no se pide volver: bateria baja en RC solo avisa,
-    // y sin enlaces en IDLE no pasa nada.
-    llevar_a(&f, FSM_RC);
-    assert(!ev_int(&f, FSM_EV_BAT_BAJA, &ok) && f.estado == FSM_RC && !f.volver);
-    assert(!ev_joy(&f, FSM_EV_ORDEN_VOLVER, &ok) && !f.volver);
+    // Sin enlaces en AUTO el barco sigue con la mision; en IDLE no pasa nada.
+    llevar_a(&f, FSM_AUTO);
+    assert(!ev_int(&f, FSM_EV_ENLACES_PERDIDOS, &ok) && f.estado == FSM_AUTO);
     llevar_a(&f, FSM_IDLE);
     assert(!ev_int(&f, FSM_EV_ENLACES_PERDIDOS, &ok) && f.estado == FSM_IDLE);
 }
@@ -364,16 +336,15 @@ static void test_fallas(void)
     assert(!ev_joy(&f, FSM_EV_ORDEN_AUTO, &critica) && f.estado == FSM_RC);
 }
 
-// Desde cada estado, cada evento, origen, combinacion de entradas, causa y
-// pedido de volver: el resultado es un estado valido, ERROR solo va a SAFE
-// (o a ERROR por una falla de sistema), SAFE solo sale a IDLE o a ERROR, el
-// pedido de volver solo existe en AUTO, y al navegador solo se le da el
-// mando entrando a AUTO desde IDLE o RC.
+// Desde cada estado, cada evento, origen, combinacion de entradas y causa:
+// el resultado es un estado valido, ERROR solo va a SAFE (o a ERROR por una
+// falla de sistema), SAFE solo sale a IDLE o a ERROR, y al navegador solo se
+// le da el mando entrando a AUTO desde IDLE o RC.
 static void test_exhaustivo(void)
 {
     for (int s = 0; s < FSM_N_ESTADOS; s++) {
         for (int e = 0; e < FSM_N_EVENTOS; e++) {
-            for (int o = 0; o <= FSM_ORIGEN_MQTT; o++) {
+            for (int o = 0; o <= FSM_ORIGEN_NAVEGADOR; o++) {
                 for (unsigned m = 0; m < 256; m++) {
                     fsm_entradas_t in = {
                         .joy_conectado = m & 1, .joy_en_reposo = m & 2,
@@ -384,42 +355,35 @@ static void test_exhaustivo(void)
                     const fsm_causa_t causas[] = { FSM_CAUSA_ESTOP,
                                                    FSM_CAUSA_SISTEMA };
                     for (int c = 0; c < 2; c++) {
-                        for (int v = 0; v < 2; v++) {
-                            bool volver = v && s == FSM_AUTO;
-                            fsm_t f = { .estado = (fsm_estado_t)s,
-                                        .causa = causas[c], .volver = volver };
-                            fsm_evento_t ev = { (fsm_ev_t)e, (fsm_origen_t)o };
-                            fsm_transicion_t tr;
-                            bool cambio = fsm_step(&f, &ev, &in, 1, &tr);
-                            assert((unsigned)f.estado < FSM_N_ESTADOS);
-                            assert(!f.volver || f.estado == FSM_AUTO);
-                            if (!cambio) {
-                                assert(f.estado == (fsm_estado_t)s);
-                                assert(f.volver == volver);
-                                continue;
+                        fsm_t f = { .estado = (fsm_estado_t)s,
+                                    .causa = causas[c] };
+                        fsm_evento_t ev = { (fsm_ev_t)e, (fsm_origen_t)o };
+                        fsm_transicion_t tr;
+                        bool cambio = fsm_step(&f, &ev, &in, 1, &tr);
+                        assert((unsigned)f.estado < FSM_N_ESTADOS);
+                        if (!cambio) {
+                            assert(f.estado == (fsm_estado_t)s);
+                            continue;
+                        }
+                        assert(tr.desde == (fsm_estado_t)s);
+                        assert(tr.hacia == f.estado);
+                        if (s == FSM_ERROR) {
+                            assert(f.estado == FSM_SAFE || f.estado == FSM_ERROR);
+                        }
+                        if (s == FSM_SAFE) {
+                            assert(f.estado == FSM_IDLE || f.estado == FSM_ERROR);
+                            if (f.estado == FSM_IDLE) {
+                                assert(causas[c] != FSM_CAUSA_SISTEMA);
                             }
-                            assert(tr.desde == (fsm_estado_t)s);
-                            assert(tr.hacia == f.estado);
-                            if (s == FSM_ERROR) {
-                                assert(f.estado == FSM_SAFE ||
-                                       f.estado == FSM_ERROR);
-                            }
-                            if (s == FSM_SAFE) {
-                                assert(f.estado == FSM_IDLE ||
-                                       f.estado == FSM_ERROR);
-                                if (f.estado == FSM_IDLE) {
-                                    assert(causas[c] != FSM_CAUSA_SISTEMA);
-                                }
-                            }
-                            if (f.estado == FSM_ERROR || f.estado == FSM_SAFE) {
-                                assert(f.causa != FSM_CAUSA_NINGUNA);
-                            } else {
-                                assert(f.causa == FSM_CAUSA_NINGUNA);
-                            }
-                            if (f.estado == FSM_AUTO && s != FSM_AUTO) {
-                                assert(s == FSM_IDLE || s == FSM_RC);
-                                assert(fsm_puede_auto(&in) && !f.volver);
-                            }
+                        }
+                        if (f.estado == FSM_ERROR || f.estado == FSM_SAFE) {
+                            assert(f.causa != FSM_CAUSA_NINGUNA);
+                        } else {
+                            assert(f.causa == FSM_CAUSA_NINGUNA);
+                        }
+                        if (f.estado == FSM_AUTO && s != FSM_AUTO) {
+                            assert(s == FSM_IDLE || s == FSM_RC);
+                            assert(fsm_puede_auto(&in));
                         }
                     }
                 }
@@ -455,7 +419,7 @@ static void test_prioridad(void)
     llevar_a(&f, FSM_IDLE);
     assert(tick(&f, NULL, 0, &ok, out) == 0 && f.estado == FSM_IDLE);
     {
-        const fsm_ev_t e[] = { FSM_EV_TICK, FSM_EV_OVERRIDE, FSM_EV_AUTO_FIN };
+        const fsm_ev_t e[] = { FSM_EV_TICK, FSM_EV_OVERRIDE, FSM_EV_AUTO_FALLA };
         assert(tick(&f, e, 3, &ok, out) == 0 && f.estado == FSM_IDLE);
     }
 
@@ -488,21 +452,21 @@ static void test_prioridad(void)
     // Dentro del ultimo nivel, gana el que llego primero.
     llevar_a(&f, FSM_AUTO);
     {
-        const fsm_ev_t e[] = { FSM_EV_AUTO_FALLA, FSM_EV_AUTO_FIN };
+        const fsm_ev_t e[] = { FSM_EV_AUTO_FALLA, FSM_EV_BAT_BAJA };
         assert(tick(&f, e, 2, &ok, out) == 1);
         assert(f.estado == FSM_ERROR && f.causa == FSM_CAUSA_AUTONOMO);
     }
     llevar_a(&f, FSM_AUTO);
     {
-        const fsm_ev_t e[] = { FSM_EV_AUTO_FIN, FSM_EV_AUTO_FALLA };
-        assert(tick(&f, e, 2, &ok, out) == 1 && f.estado == FSM_IDLE);
+        const fsm_ev_t e[] = { FSM_EV_BAT_BAJA, FSM_EV_AUTO_FALLA };
+        assert(tick(&f, e, 2, &ok, out) == 1 && f.estado == FSM_RC);
     }
 
     // Un evento sin fila, o con la guarda en contra, no gasta el tick.
     llevar_a(&f, FSM_IDLE);
     {
         fsm_entradas_t sin_auto = ok; sin_auto.imu_ok = false;
-        const fsm_ev_t e[] = { FSM_EV_ORDEN_AUTO, FSM_EV_AUTO_FIN,
+        const fsm_ev_t e[] = { FSM_EV_ORDEN_AUTO, FSM_EV_AUTO_FALLA,
                                FSM_EV_ORDEN_RC };
         assert(tick(&f, e, 3, &sin_auto, out) == 1 && f.estado == FSM_RC);
         assert(out[0].evento == FSM_EV_ORDEN_RC);
@@ -516,34 +480,6 @@ static void test_prioridad(void)
         assert(tick(&f, e, 2, &ok, out) == 1 && f.estado == FSM_ERROR);
         const fsm_ev_t t[] = { FSM_EV_TICK };
         assert(tick(&f, t, 1, &ok, out) == 1 && f.estado == FSM_SAFE);
-    }
-
-    // Pedir volver no corta el tick: lo que sigue tambien se procesa.
-    llevar_a(&f, FSM_AUTO);
-    {
-        const fsm_ev_t e[] = { FSM_EV_BAT_BAJA, FSM_EV_AUTO_FIN };
-        assert(tick(&f, e, 2, &ok, out) == 2);
-        assert(out[0].evento == FSM_EV_BAT_BAJA);
-        assert(out[0].desde == FSM_AUTO && out[0].hacia == FSM_AUTO);
-        assert(out[1].evento == FSM_EV_AUTO_FIN && out[1].hacia == FSM_IDLE);
-        assert(f.estado == FSM_IDLE && !f.volver);
-    }
-    // Varios motivos de volver juntos: un solo pedido.
-    llevar_a(&f, FSM_AUTO);
-    {
-        const fsm_ev_t e[] = { FSM_EV_BAT_BAJA, FSM_EV_ENLACES_PERDIDOS,
-                               FSM_EV_ORDEN_VOLVER, FSM_EV_TICK };
-        assert(tick(&f, e, 4, &ok, out) == 1);
-        assert(f.estado == FSM_AUTO && f.volver);
-        assert(out[0].evento == FSM_EV_BAT_BAJA);
-    }
-    // Volver y una falla en el mismo tick: la falla va primero y el pedido
-    // ya no aplica (no hay fila en ERROR).
-    llevar_a(&f, FSM_AUTO);
-    {
-        const fsm_ev_t e[] = { FSM_EV_BAT_BAJA, FSM_EV_FALLA_SENSOR };
-        assert(tick(&f, e, 2, &ok, out) == 1);
-        assert(f.estado == FSM_ERROR && !f.volver);
     }
 
     // Lo que devuelve es lo mismo que daria fsm_step.
@@ -597,12 +533,12 @@ static void test_registro(void)
     fsm_t f;
     fsm_registro_init(&r);
     llevar_a(&f, FSM_AUTO);
-    const fsm_ev_t e[] = { FSM_EV_BAT_BAJA, FSM_EV_AUTO_FIN };
+    const fsm_ev_t e[] = { FSM_EV_BAT_BAJA, FSM_EV_ORDEN_IDLE };
     unsigned n = tick(&f, e, 2, &ok, out);
     for (unsigned i = 0; i < n; i++) fsm_registro_agregar(&r, &out[i]);
-    assert(r.n == 2);
-    assert(fsm_registro_leer(&r, 0)->accion == FSM_ACC_VOLVER);
-    assert(fsm_registro_leer(&r, 1)->hacia == FSM_IDLE);
+    assert(r.n == 1);
+    assert(fsm_registro_leer(&r, 0)->evento == FSM_EV_BAT_BAJA);
+    assert(fsm_registro_leer(&r, 0)->hacia == FSM_RC);
 }
 
 static bool tiene(const fsm_evento_t *evs, unsigned n, fsm_ev_t tipo,
@@ -816,6 +752,19 @@ static void test_arbitro(void)
     assert(fsm_arbitro_enlace_perdido(&a, FSM_AUTO, J) == FSM_ARB_DESCARTAR);
     assert(a.maneja == FSM_ORIGEN_INTERNO);
 
+    // El navegador manda solo en AUTO; en AUTO no manda nadie mas.
+    const fsm_origen_t N = FSM_ORIGEN_NAVEGADOR;
+    for (int e = 0; e < FSM_N_ESTADOS; e++) {
+        fsm_arbitro_init(&a);
+        assert(fsm_arbitrar(&a, (fsm_estado_t)e, N, false, false) ==
+               (e == FSM_AUTO ? FSM_ARB_APLICAR : FSM_ARB_DESCARTAR));
+        assert(a.maneja == FSM_ORIGEN_INTERNO);
+    }
+    fsm_arbitro_init(&a);
+    assert(fsm_arbitrar(&a, FSM_AUTO, J, false, true) == FSM_ARB_DESCARTAR);
+    assert(fsm_arbitrar(&a, FSM_AUTO, M, false, false) == FSM_ARB_DESCARTAR);
+    assert(fsm_arbitrar(&a, FSM_AUTO, N, false, true) == FSM_ARB_APLICAR);
+
     // Olvidar: despues de salir de RC y volver, nadie maneja.
     fsm_arbitrar(&a, FSM_RC, J, false, true);
     fsm_arbitro_olvidar(&a);
@@ -848,6 +797,7 @@ static void test_varios(void)
     assert(strcmp(fsm_estado_name(FSM_N_ESTADOS), "?") == 0);
     assert(strcmp(fsm_ev_name(FSM_N_EVENTOS), "?") == 0);
     assert(strcmp(fsm_origen_name(FSM_ORIGEN_MQTT), "mqtt") == 0);
+    assert(strcmp(fsm_origen_name(FSM_ORIGEN_NAVEGADOR), "navegador") == 0);
     assert(strcmp(fsm_causa_name(FSM_CAUSA_SISTEMA), "sistema") == 0);
 }
 
@@ -855,7 +805,7 @@ int main(void)
 {
     test_tabla();
     test_recorridos();
-    test_volver();
+    test_bateria_y_enlaces();
     test_guardas();
     test_override();
     test_fallas();

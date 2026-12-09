@@ -23,7 +23,6 @@ static void test_ordenes(void)
         { JOY_BTN_CIRCULO, FSM_EV_ORDEN_IDLE },
         { JOY_BTN_PS,      FSM_EV_ORDEN_ESTOP },
         { JOY_BTN_TRIANG,  FSM_EV_ORDEN_AUTO },
-        { JOY_BTN_R1,      FSM_EV_ORDEN_VOLVER },
         { JOY_BTN_OPTIONS, FSM_EV_ORDEN_RESET },
     };
     for (unsigned i = 0; i < JOY_N_BOTONES; i++) {

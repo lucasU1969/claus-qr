@@ -1,4 +1,4 @@
-# Entorno para los scripts de ensayo (scripts/ensayo.py):
+# Entorno para los scripts de Python (ensayo.py, calibrar_nav.py, gen_mapa.py):
 #   conda env create -f scripts/environment.yml
 #   conda activate claus-qr
 name: claus-qr

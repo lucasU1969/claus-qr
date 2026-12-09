@@ -151,7 +151,7 @@ static uni_error_t on_device_ready(uni_hid_device_t *d)
     s_luz_valida = false;
     mostrar_estado(d);
     ESP_LOGI(TAG, "listo: X = RC, O = IDLE, PS = ESTOP, triangulo = AUTO, "
-                  "R1 = volver, OPTIONS = reset");
+                  "OPTIONS = reset");
     return UNI_ERROR_SUCCESS;
 }
 
@@ -177,7 +177,6 @@ static void on_controller_data(uni_hid_device_t *d, uni_controller_t *ctl)
     if (gp->buttons & BUTTON_A)                botones |= JOY_BTN_X;
     if (gp->buttons & BUTTON_B)                botones |= JOY_BTN_CIRCULO;
     if (gp->buttons & BUTTON_Y)                botones |= JOY_BTN_TRIANG;
-    if (gp->buttons & BUTTON_SHOULDER_R)       botones |= JOY_BTN_R1;
     if (gp->misc_buttons & MISC_BUTTON_SYSTEM) botones |= JOY_BTN_PS;
     if (gp->misc_buttons & MISC_BUTTON_START)  botones |= JOY_BTN_OPTIONS;
 

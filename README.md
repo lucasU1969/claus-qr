@@ -24,7 +24,8 @@ del motor de la practica 11. Hay que calibrar antes de confiar en las RPM.
 ## Estructura
 
 ```
-esp32/include/   pines, parametros (config.h), curvas (motor_calibration.h)
+esp32/include/   pines, parametros (config.h), curvas (motor_calibration.h),
+                 firma de la pared del lago (mapa_ref.h, generada)
 esp32/src/
   motor_logic.c              curva, rampa, inversion, timeout (sin hardware)
   cmd_parser.c               JSON de comandos (sin hardware)
@@ -54,12 +55,17 @@ esp32/src/
   joystick.c                 joystick de PS4 por Bluetooth (Bluepad32, task propia)
   fsm_logic.c                maquina de estados: tabla y guardas (sin hardware)
   fsm_task.c                 maquina de estados a 50 Hz: eventos, autotest, barco/fsm/*
+  nav_logic.c                navegador del modo autonomo y velocidad -> RPM (sin hardware)
+  nav_task.c                 navegador a 20 Hz en AUTO, barco/nav/estado
 scripts/instalar_bluepad32.sh  baja Bluepad32 a esp32/components/
 scripts/motores.sh           envia un setpoint desde la laptop
 scripts/sonar_stats.py       resumen de las mediciones de los sonares
 scripts/telemetria.py        graba barco/telemetria y mide si llega estable
 scripts/ensayo.py            ensayos de los motores: signo, curva, escalon, lazo
-scripts/environment.yml      entorno de conda para ensayo.py
+scripts/gen_mapa.py          Lago.dxf -> esp32/include/mapa_ref.h
+scripts/calibrar_nav.py      mide las constantes del navegador (RPM por m/s y por rad/s)
+scripts/environment.yml      entorno de conda para los scripts de Python
+Lago.dxf                     plano del lago, en metros
 tests/                       tests en la PC
 ```
 
@@ -118,7 +124,8 @@ ESP32 arranca solo con el joystick.
 5. **PS** es la parada de emergencia: luz **roja** (`SAFE`). Para salir,
    **OPTIONS** (vuelve a `IDLE`).
 
-Triangulo pide el modo autonomo y R1 la vuelta a la base (ver `FSM.md`).
+Triangulo pide el modo autonomo (ver "Modo autonomo" en `FSM.md`). En
+`AUTO`, mover un stick (override) o **X** vuelve a `RC`.
 
 Ajustes en `config.h` (seccion joystick): `JOY_DUTY_MIN` (duty con el que
 arrancan los motores, medirlo con `motores.sh duty`), `JOY_DUTY_MAX`,
@@ -294,6 +301,21 @@ Informa la frecuencia recibida, el jitter (en el ESP32 y en la llegada a la
 laptop), los mensajes perdidos y cuantas veces cada sensor tuvo un dato viejo.
 El CSV sirve para graficar.
 
+## Modo autonomo
+
+El barco busca la isla desde donde este y da vueltas antihorarias a su
+alrededor hasta que se lo corta (detalle en `FSM.md`, "Modo autonomo"):
+
+1. Calibrar `NAV_RPM_POR_MPS` y `NAV_RPM_POR_RADPS` con
+   `scripts/calibrar_nav.py` (son provisorias).
+2. Con los dos sonares y la IMU andando y la bateria en `ok`, apretar
+   **Triangulo** o mandar `{"orden":"auto"}` a `barco/fsm/cmd`.
+3. Seguir `barco/nav/estado` (`mosquitto_sub -t barco/nav/estado`): fase,
+   vueltas, distancias.
+4. Para cortar: un stick (pasa a `RC`), **O** (`IDLE`) o **PS** (`SAFE`).
+
+Con bateria baja pasa solo a `RC`, para traerlo a mano.
+
 ## Tests
 
 ```
@@ -307,5 +329,6 @@ antes, o pasar `IDF=/ruta/al/esp-idf`).
 
 Identificar los motores en el agua y sintonizar el lazo de velocidad,
 recalibrar las curvas con los encoders, detectar encoders con mediciones
-implausibles (lejos de la curva durante un rato), tercer HC-SR04, compensar
-el duty con la tension de la bateria, buzzer y navegacion.
+implausibles (lejos de la curva durante un rato), compensar el duty con la
+tension de la bateria, buzzer, calibrar el navegador en el agua y mejorar su
+comportamiento con otros barcos.

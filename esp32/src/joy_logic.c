@@ -76,7 +76,6 @@ static const struct {
     { JOY_BTN_CIRCULO, FSM_EV_ORDEN_IDLE },
     { JOY_BTN_X,       FSM_EV_ORDEN_RC },
     { JOY_BTN_TRIANG,  FSM_EV_ORDEN_AUTO },
-    { JOY_BTN_R1,      FSM_EV_ORDEN_VOLVER },
     { JOY_BTN_OPTIONS, FSM_EV_ORDEN_RESET },
 };
 

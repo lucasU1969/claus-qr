@@ -7,7 +7,7 @@ CFLAGS := -std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined \
 
 all: test_motor_logic test_cmd_parser test_sonar_logic test_bat_logic \
      test_imu_logic test_enc_logic test_speed_ctrl test_fsm_logic \
-     test_joy_logic test_backoff
+     test_joy_logic test_backoff test_nav_logic
 	./test_motor_logic
 	./test_cmd_parser
 	./test_sonar_logic
@@ -18,6 +18,7 @@ all: test_motor_logic test_cmd_parser test_sonar_logic test_bat_logic \
 	./test_fsm_logic
 	./test_joy_logic
 	./test_backoff
+	./test_nav_logic
 
 test_motor_logic: test_motor_logic.c ../esp32/src/motor_logic.c
 	$(CC) $(CFLAGS) $^ -o $@ -lm
@@ -49,7 +50,10 @@ test_joy_logic: test_joy_logic.c ../esp32/src/joy_logic.c
 test_backoff: test_backoff.c ../esp32/src/backoff.c
 	$(CC) $(CFLAGS) $^ -o $@
 
+test_nav_logic: test_nav_logic.c ../esp32/src/nav_logic.c
+	$(CC) $(CFLAGS) $^ -o $@ -lm
+
 clean:
-	rm -f test_motor_logic test_cmd_parser test_sonar_logic test_bat_logic test_imu_logic test_enc_logic test_speed_ctrl test_fsm_logic test_joy_logic test_backoff
+	rm -f test_motor_logic test_cmd_parser test_sonar_logic test_bat_logic test_imu_logic test_enc_logic test_speed_ctrl test_fsm_logic test_joy_logic test_backoff test_nav_logic
 
 .PHONY: all clean
