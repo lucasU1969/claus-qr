@@ -152,11 +152,71 @@ bool fsm_step(fsm_t *f, const fsm_evento_t *ev, const fsm_entradas_t *in,
             *tr = (fsm_transicion_t){
                 .t_ms = now_ms, .desde = desde, .hacia = f->estado,
                 .evento = ev->tipo, .origen = ev->origen, .causa = f->causa,
+                .accion = r->accion,
             };
         }
         return true;
     }
     return false;
+}
+
+// 0 es la mas alta. Lo que no esta en la lista va ultimo.
+static int prioridad(fsm_ev_t e)
+{
+    switch (e) {
+    case FSM_EV_ORDEN_ESTOP:   return 0;
+    case FSM_EV_FALLA_SISTEMA: return 1;
+    case FSM_EV_BAT_CRITICA:   return 2;
+    case FSM_EV_FALLA_SENSOR:  return 3;
+    case FSM_EV_OVERRIDE:      return 4;
+    default:                   return 5;
+    }
+}
+#define N_PRIORIDADES  6
+
+unsigned fsm_procesar(fsm_t *f, const fsm_evento_t *evs, unsigned n_evs,
+                      const fsm_entradas_t *in, uint32_t now_ms,
+                      fsm_transicion_t out[FSM_MAX_TR_TICK])
+{
+    unsigned n_out = 0;
+    // Una pasada por nivel: los eventos de un tick son pocos, y asi se
+    // respeta el orden de llegada dentro de cada nivel sin ordenar.
+    for (int p = 0; p < N_PRIORIDADES; p++) {
+        for (unsigned i = 0; i < n_evs; i++) {
+            if (prioridad(evs[i].tipo) != p) continue;
+            fsm_transicion_t tr;
+            if (!fsm_step(f, &evs[i], in, now_ms, &tr)) continue;
+            // Pedir volver solo pasa una vez por AUTO (la guarda lo
+            // impide despues), asi que no se llena out[] de mas.
+            if (n_out < FSM_MAX_TR_TICK) out[n_out++] = tr;
+            if (tr.accion != FSM_ACC_VOLVER) return n_out;
+        }
+    }
+    return n_out;
+}
+
+void fsm_registro_init(fsm_registro_t *r)
+{
+    *r = (fsm_registro_t){0};
+}
+
+void fsm_registro_agregar(fsm_registro_t *r, const fsm_transicion_t *tr)
+{
+    if (r->n < FSM_LOG_TRANSICIONES) {
+        r->buf[(r->inicio + r->n) % FSM_LOG_TRANSICIONES] = *tr;
+        r->n++;
+    } else {
+        // Lleno: se pisa la mas vieja.
+        r->buf[r->inicio] = *tr;
+        r->inicio = (r->inicio + 1) % FSM_LOG_TRANSICIONES;
+    }
+    r->total++;
+}
+
+const fsm_transicion_t *fsm_registro_leer(const fsm_registro_t *r, unsigned i)
+{
+    if (i >= r->n) return NULL;
+    return &r->buf[(r->inicio + i) % FSM_LOG_TRANSICIONES];
 }
 
 fsm_motores_t fsm_motores(fsm_estado_t e)

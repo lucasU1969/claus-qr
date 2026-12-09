@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "bat_logic.h"
+#include "config.h"
 
 // AUTO es un solo estado: sus fases (esperar la largada, buscar la isla, dar
 // vueltas, volver) son del navegador, no de la FSM.
@@ -104,6 +105,7 @@ typedef struct {
     fsm_ev_t     evento;
     fsm_origen_t origen;
     fsm_causa_t  causa;
+    fsm_accion_t accion;
 } fsm_transicion_t;
 
 // Una fila de la tabla de transiciones. desde es una mascara de estados
@@ -134,6 +136,31 @@ void fsm_init(fsm_t *f, uint32_t now_ms);
 // devuelve true. Si no, no cambia nada y devuelve false.
 bool fsm_step(fsm_t *f, const fsm_evento_t *ev, const fsm_entradas_t *in,
               uint32_t now_ms, fsm_transicion_t *tr);
+
+// Procesa los eventos de un tick, en orden de prioridad: ORDEN_ESTOP >
+// FALLA_SISTEMA > BAT_CRITICA > FALLA_SENSOR > OVERRIDE > el resto, en orden
+// de llegada. El primero que aplica una fila gana y los demas se descartan,
+// salvo que esa fila solo pida volver: ahi se sigue con los siguientes, para
+// no perder, por ejemplo, un AUTO_FIN del mismo tick. Por eso hay a lo sumo
+// dos transiciones por tick; quedan en out[] y se devuelve cuantas.
+#define FSM_MAX_TR_TICK  2
+
+unsigned fsm_procesar(fsm_t *f, const fsm_evento_t *evs, unsigned n_evs,
+                      const fsm_entradas_t *in, uint32_t now_ms,
+                      fsm_transicion_t out[FSM_MAX_TR_TICK]);
+
+// Registro circular con las ultimas FSM_LOG_TRANSICIONES transiciones.
+typedef struct {
+    fsm_transicion_t buf[FSM_LOG_TRANSICIONES];
+    unsigned         inicio;      // indice de la mas vieja
+    unsigned         n;           // cuantas hay guardadas
+    uint32_t         total;       // cuantas se agregaron desde el arranque
+} fsm_registro_t;
+
+void fsm_registro_init(fsm_registro_t *r);
+void fsm_registro_agregar(fsm_registro_t *r, const fsm_transicion_t *tr);
+// i = 0 es la mas vieja que queda; NULL si i >= r->n.
+const fsm_transicion_t *fsm_registro_leer(const fsm_registro_t *r, unsigned i);
 
 fsm_motores_t fsm_motores(fsm_estado_t e);
 

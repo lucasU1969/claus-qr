@@ -136,7 +136,7 @@ static void test_recorridos(void)
     assert(f.estado == FSM_IDLE && f.desde_ms == 200);
     assert(tr.t_ms == 200 && tr.desde == FSM_INIT && tr.hacia == FSM_IDLE);
     assert(tr.evento == FSM_EV_AUTOTEST_OK && tr.origen == FSM_ORIGEN_INTERNO);
-    assert(tr.causa == FSM_CAUSA_NINGUNA);
+    assert(tr.causa == FSM_CAUSA_NINGUNA && tr.accion == FSM_ACC_NINGUNA);
     ev = (fsm_evento_t){ FSM_EV_ORDEN_RC, FSM_ORIGEN_MQTT };
     assert(fsm_step(&f, &ev, &ok, 300, NULL));   // tr NULL vale
     assert(f.estado == FSM_RC);
@@ -176,7 +176,7 @@ static void test_volver(void)
         // Sigue en AUTO, con el pedido, y queda registrado.
         assert(f.estado == FSM_AUTO && f.volver && f.desde_ms == desde);
         assert(tr.desde == FSM_AUTO && tr.hacia == FSM_AUTO);
-        assert(tr.evento == motivos[i]);
+        assert(tr.evento == motivos[i] && tr.accion == FSM_ACC_VOLVER);
         // Repetir el pedido (u otro motivo) no genera otra transicion.
         for (unsigned j = 0; j < 3; j++) {
             assert(!ev_int(&f, motivos[j], &ok));
@@ -428,6 +428,183 @@ static void test_exhaustivo(void)
     }
 }
 
+// Procesa un tick con los eventos dados (todos internos salvo las ordenes y
+// el override, que vienen del joystick) y devuelve cuantas transiciones hubo.
+static unsigned tick(fsm_t *f, const fsm_ev_t *tipos, unsigned n,
+                     const fsm_entradas_t *in, fsm_transicion_t out[])
+{
+    fsm_evento_t evs[8];
+    assert(n <= 8);
+    for (unsigned i = 0; i < n; i++) {
+        bool del_joy = tipos[i] == FSM_EV_OVERRIDE ||
+                       (tipos[i] >= FSM_EV_ORDEN_RC &&
+                        tipos[i] <= FSM_EV_ORDEN_RESET);
+        evs[i] = (fsm_evento_t){ tipos[i], del_joy ? FSM_ORIGEN_JOYSTICK
+                                                   : FSM_ORIGEN_INTERNO };
+    }
+    return fsm_procesar(f, evs, n, in, s_t += 20, out);
+}
+
+static void test_prioridad(void)
+{
+    const fsm_entradas_t ok = todo_ok();
+    fsm_transicion_t out[FSM_MAX_TR_TICK];
+    fsm_t f;
+
+    // Sin eventos, o sin ninguno que aplique, no pasa nada.
+    llevar_a(&f, FSM_IDLE);
+    assert(tick(&f, NULL, 0, &ok, out) == 0 && f.estado == FSM_IDLE);
+    {
+        const fsm_ev_t e[] = { FSM_EV_TICK, FSM_EV_OVERRIDE, FSM_EV_AUTO_FIN };
+        assert(tick(&f, e, 3, &ok, out) == 0 && f.estado == FSM_IDLE);
+    }
+
+    // La parada de emergencia le gana a todo, aunque llegue ultima.
+    llevar_a(&f, FSM_AUTO);
+    {
+        const fsm_ev_t e[] = { FSM_EV_OVERRIDE, FSM_EV_FALLA_SENSOR,
+                               FSM_EV_BAT_CRITICA, FSM_EV_ORDEN_ESTOP };
+        assert(tick(&f, e, 4, &ok, out) == 1);
+        assert(f.estado == FSM_SAFE && f.causa == FSM_CAUSA_ESTOP);
+        assert(out[0].evento == FSM_EV_ORDEN_ESTOP);
+    }
+
+    // Cada nivel le gana a los de abajo.
+    const fsm_ev_t escalera[] = { FSM_EV_ORDEN_IDLE, FSM_EV_OVERRIDE,
+                                  FSM_EV_FALLA_SENSOR, FSM_EV_BAT_CRITICA,
+                                  FSM_EV_FALLA_SISTEMA };
+    const fsm_causa_t causa[] = { FSM_CAUSA_NINGUNA, FSM_CAUSA_NINGUNA,
+                                  FSM_CAUSA_SENSOR, FSM_CAUSA_BATERIA,
+                                  FSM_CAUSA_SISTEMA };
+    const fsm_estado_t hacia[] = { FSM_IDLE, FSM_RC, FSM_ERROR, FSM_ERROR,
+                                   FSM_ERROR };
+    for (unsigned k = 1; k <= 5; k++) {
+        llevar_a(&f, FSM_AUTO);
+        assert(tick(&f, escalera, k, &ok, out) == 1);
+        assert(out[0].evento == escalera[k - 1]);
+        assert(f.estado == hacia[k - 1] && f.causa == causa[k - 1]);
+    }
+
+    // Dentro del ultimo nivel, gana el que llego primero.
+    llevar_a(&f, FSM_AUTO);
+    {
+        const fsm_ev_t e[] = { FSM_EV_AUTO_FALLA, FSM_EV_AUTO_FIN };
+        assert(tick(&f, e, 2, &ok, out) == 1);
+        assert(f.estado == FSM_ERROR && f.causa == FSM_CAUSA_AUTONOMO);
+    }
+    llevar_a(&f, FSM_AUTO);
+    {
+        const fsm_ev_t e[] = { FSM_EV_AUTO_FIN, FSM_EV_AUTO_FALLA };
+        assert(tick(&f, e, 2, &ok, out) == 1 && f.estado == FSM_IDLE);
+    }
+
+    // Un evento sin fila, o con la guarda en contra, no gasta el tick.
+    llevar_a(&f, FSM_IDLE);
+    {
+        fsm_entradas_t sin_auto = ok; sin_auto.imu_ok = false;
+        const fsm_ev_t e[] = { FSM_EV_ORDEN_AUTO, FSM_EV_AUTO_FIN,
+                               FSM_EV_ORDEN_RC };
+        assert(tick(&f, e, 3, &sin_auto, out) == 1 && f.estado == FSM_RC);
+        assert(out[0].evento == FSM_EV_ORDEN_RC);
+    }
+
+    // Una sola transicion de estado por tick: ERROR dura al menos un tick
+    // aunque el TICK venga en el mismo lote que la falla.
+    llevar_a(&f, FSM_RC);
+    {
+        const fsm_ev_t e[] = { FSM_EV_BAT_CRITICA, FSM_EV_TICK };
+        assert(tick(&f, e, 2, &ok, out) == 1 && f.estado == FSM_ERROR);
+        const fsm_ev_t t[] = { FSM_EV_TICK };
+        assert(tick(&f, t, 1, &ok, out) == 1 && f.estado == FSM_SAFE);
+    }
+
+    // Pedir volver no corta el tick: lo que sigue tambien se procesa.
+    llevar_a(&f, FSM_AUTO);
+    {
+        const fsm_ev_t e[] = { FSM_EV_BAT_BAJA, FSM_EV_AUTO_FIN };
+        assert(tick(&f, e, 2, &ok, out) == 2);
+        assert(out[0].evento == FSM_EV_BAT_BAJA);
+        assert(out[0].desde == FSM_AUTO && out[0].hacia == FSM_AUTO);
+        assert(out[1].evento == FSM_EV_AUTO_FIN && out[1].hacia == FSM_IDLE);
+        assert(f.estado == FSM_IDLE && !f.volver);
+    }
+    // Varios motivos de volver juntos: un solo pedido.
+    llevar_a(&f, FSM_AUTO);
+    {
+        const fsm_ev_t e[] = { FSM_EV_BAT_BAJA, FSM_EV_ENLACES_PERDIDOS,
+                               FSM_EV_ORDEN_VOLVER, FSM_EV_TICK };
+        assert(tick(&f, e, 4, &ok, out) == 1);
+        assert(f.estado == FSM_AUTO && f.volver);
+        assert(out[0].evento == FSM_EV_BAT_BAJA);
+    }
+    // Volver y una falla en el mismo tick: la falla va primero y el pedido
+    // ya no aplica (no hay fila en ERROR).
+    llevar_a(&f, FSM_AUTO);
+    {
+        const fsm_ev_t e[] = { FSM_EV_BAT_BAJA, FSM_EV_FALLA_SENSOR };
+        assert(tick(&f, e, 2, &ok, out) == 1);
+        assert(f.estado == FSM_ERROR && !f.volver);
+    }
+
+    // Lo que devuelve es lo mismo que daria fsm_step.
+    llevar_a(&f, FSM_IDLE);
+    {
+        const fsm_ev_t e[] = { FSM_EV_ORDEN_RC };
+        uint32_t t0 = s_t + 20;
+        assert(tick(&f, e, 1, &ok, out) == 1);
+        assert(out[0].t_ms == t0 && out[0].desde == FSM_IDLE);
+        assert(out[0].hacia == FSM_RC && out[0].origen == FSM_ORIGEN_JOYSTICK);
+        assert(f.desde_ms == t0);
+    }
+}
+
+static void test_registro(void)
+{
+    fsm_registro_t r;
+    fsm_registro_init(&r);
+    assert(r.n == 0 && r.total == 0 && fsm_registro_leer(&r, 0) == NULL);
+
+    // Hasta llenarse, guarda todo en orden.
+    for (uint32_t i = 0; i < FSM_LOG_TRANSICIONES; i++) {
+        fsm_transicion_t tr = { .t_ms = i };
+        fsm_registro_agregar(&r, &tr);
+        assert(r.n == i + 1 && r.total == i + 1);
+    }
+    for (unsigned i = 0; i < FSM_LOG_TRANSICIONES; i++) {
+        assert(fsm_registro_leer(&r, i)->t_ms == i);
+    }
+    assert(fsm_registro_leer(&r, FSM_LOG_TRANSICIONES) == NULL);
+
+    // Lleno, pisa la mas vieja y quedan las ultimas, de la mas vieja a la
+    // mas nueva. Varias vueltas para pasar por todos los indices.
+    const uint32_t total = 3 * FSM_LOG_TRANSICIONES + 5;
+    for (uint32_t i = FSM_LOG_TRANSICIONES; i < total; i++) {
+        fsm_transicion_t tr = { .t_ms = i };
+        fsm_registro_agregar(&r, &tr);
+        assert(r.n == FSM_LOG_TRANSICIONES && r.total == i + 1);
+        assert(fsm_registro_leer(&r, FSM_LOG_TRANSICIONES - 1)->t_ms == i);
+        assert(fsm_registro_leer(&r, 0)->t_ms ==
+               i + 1 - FSM_LOG_TRANSICIONES);
+    }
+    for (unsigned i = 0; i < FSM_LOG_TRANSICIONES; i++) {
+        assert(fsm_registro_leer(&r, i)->t_ms ==
+               total - FSM_LOG_TRANSICIONES + i);
+    }
+
+    // Con la FSM: lo que sale de un tick va entero al registro.
+    const fsm_entradas_t ok = todo_ok();
+    fsm_transicion_t out[FSM_MAX_TR_TICK];
+    fsm_t f;
+    fsm_registro_init(&r);
+    llevar_a(&f, FSM_AUTO);
+    const fsm_ev_t e[] = { FSM_EV_BAT_BAJA, FSM_EV_AUTO_FIN };
+    unsigned n = tick(&f, e, 2, &ok, out);
+    for (unsigned i = 0; i < n; i++) fsm_registro_agregar(&r, &out[i]);
+    assert(r.n == 2);
+    assert(fsm_registro_leer(&r, 0)->accion == FSM_ACC_VOLVER);
+    assert(fsm_registro_leer(&r, 1)->hacia == FSM_IDLE);
+}
+
 static void test_varios(void)
 {
     assert(fsm_motores(FSM_INIT) == FSM_MOTORES_STOP);
@@ -464,6 +641,8 @@ int main(void)
     test_override();
     test_fallas();
     test_exhaustivo();
+    test_prioridad();
+    test_registro();
     test_varios();
     printf("fsm_logic: OK\n");
     return 0;

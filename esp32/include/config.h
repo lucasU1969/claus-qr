@@ -206,3 +206,8 @@
 // 1 = imprime en el monitor lo que llega del joystick y el duty que se manda
 // (dos veces por segundo)..
 #define JOY_DEBUG_LOG          1
+
+// ---- Maquina de estados (FSM.md) ----
+
+// Transiciones que se guardan para reconstruir un incidente (las ultimas).
+#define FSM_LOG_TRANSICIONES   16

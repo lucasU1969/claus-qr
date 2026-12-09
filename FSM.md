@@ -113,9 +113,13 @@ sea del navegador. El pedido se hace una sola vez y se borra al salir de
 `AUTO`.
 
 **Prioridad.** Si en un mismo tick hay varios eventos, se procesan en este
-orden y gana el primero que produce una transicion: `ORDEN_ESTOP` >
-`FALLA_SISTEMA` > `BAT_CRITICA` > `FALLA_SENSOR` > `OVERRIDE` > el resto, en
-orden de llegada.
+orden: `ORDEN_ESTOP` > `FALLA_SISTEMA` > `BAT_CRITICA` > `FALLA_SENSOR` >
+`OVERRIDE` > el resto, en orden de llegada. Gana el primero que aplica una
+fila y los demas se descartan. Un evento sin fila para el estado actual, o
+con la guarda en contra, no cuenta. La excepcion es la fila 8: pedir volver
+no cambia de estado, asi que despues se siguen procesando los demas eventos
+(para no perder, por ejemplo, un `AUTO_FIN` del mismo tick). Por eso hay a
+lo sumo dos transiciones por tick, y `ERROR` dura siempre al menos un tick.
 
 ### Guardas
 
@@ -214,8 +218,14 @@ Cada transicion:
 
 - se loguea con `ESP_LOGI`;
 - se publica en `barco/fsm/evento` como `{t_ms, desde, hacia, evento, origen, causa}`;
-- se guarda en un buffer circular con las ultimas 16, que se puede pedir por
-  MQTT para reconstruir un incidente.
+- se guarda en un buffer circular con las ultimas `FSM_LOG_TRANSICIONES`
+  (16), que se puede pedir por MQTT para reconstruir un incidente. Cuando se
+  llena, se pisa la mas vieja; un contador cuenta todas las transiciones
+  desde el arranque, para saber cuantas se perdieron.
+
+Cada registro tiene `{t_ms, desde, hacia, evento, origen, causa, accion}`.
+Un pedido de volver queda como una transicion de `AUTO` a `AUTO` con
+`accion = volver`.
 
 El estado actual (y si hay un pedido de volver) se publica retenido en
 `barco/fsm/estado`.
@@ -234,13 +244,19 @@ El estado actual (y si hay un pedido de volver) se publica retenido en
   nuevo y las ejecuta la task (o el navegador) al ver la transicion. La
   tabla solo guarda la causa al entrar a `ERROR` o `SAFE` y el pedido de
   volver.
+- **`fsm_procesar()`** recibe todos los eventos de un tick, los aplica con
+  la prioridad de arriba y devuelve las transiciones que hubo, para que la
+  task las registre y las publique. `fsm_registro_*` es el buffer circular.
 - **`fsm_task.c`**: el adaptador. Corre a 50 Hz, arma los eventos de condicion
   con `estado_barco_get()`, saca las ordenes de una cola y aplica las salidas
   (`motor_task_command`, publicaciones).
 - Si la task de la FSM se cuelga, `motor_task` frena los motores solo por
   `CMD_TIMEOUT_MS`.
 
-## Constantes a definir en `config.h`
+## Constantes en `config.h`
+
+Ya definida: `FSM_LOG_TRANSICIONES`, el largo del buffer de transiciones
+(16). Faltan definir:
 
 | Constante                | Que es                                         |
 |--------------------------|------------------------------------------------|
@@ -248,4 +264,3 @@ El estado actual (y si hay un pedido de volver) se publica retenido en
 | `FSM_OVERRIDE_UMBRAL`    | stick que saca de `AUTO`                       |
 | `FSM_IMU_EDAD_MAX_MS`    | edad maxima de la IMU para `puede_auto`        |
 | `FSM_SONAR_EDAD_MAX_MS`  | edad maxima de los sonares para `puede_auto`   |
-| `FSM_LOG_TRANSICIONES`   | largo del buffer de transiciones (16)          |
