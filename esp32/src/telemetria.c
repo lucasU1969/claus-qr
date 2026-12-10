@@ -11,7 +11,7 @@
 
 #define TELEM_TASK_PRIO    3
 #define TELEM_STACK_BYTES  4096
-#define TELEM_MSG_BYTES    768
+#define TELEM_MSG_BYTES    1024
 
 static const char *TAG = "telemetria";
 
@@ -53,9 +53,18 @@ static int build_json(const estado_barco_t *e, uint32_t seq, char *buf,
 
     add(&o, ",\"motor\":{");
     for (int i = 0; i < MOTOR_COUNT; i++) {
-        add(&o, "%s\"%c\":{\"duty\":%.1f,\"timeout\":%s}", i ? "," : "",
-            'a' + i, e->motor[i].duty_pct,
-            e->motor[i].timed_out ? "true" : "false");
+        const motor_status_t *m = &e->motor[i];
+        add(&o, "%s\"%c\":{\"mode\":\"%s\",\"target\":%.1f,"
+                "\"rpm_ref\":%.1f,\"rm\":%.1f,\"duty\":%.1f,",
+            i ? "," : "", 'a' + i,
+            m->mode == MOTOR_MODE_DUTY ? "duty" : "rpm", m->target,
+            m->rpm_ref, m->rpm_model, m->duty_pct);
+        if (m->enc.valid) add(&o, "\"rpm\":%.1f,", m->enc.rpm);
+        else              add(&o, "\"rpm\":null,");
+        add(&o, "\"lazo\":\"%s\",\"enc\":\"%s\",\"trabado\":%s,"
+                "\"timeout\":%s}",
+            speed_loop_state_name(m->loop), encoder_state_name(m->enc.state),
+            m->stalled ? "true" : "false", m->timed_out ? "true" : "false");
     }
     add(&o, "}");
 

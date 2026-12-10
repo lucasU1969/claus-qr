@@ -6,13 +6,17 @@ ESP32 (ESP-IDF + FreeRTOS, PlatformIO). Basado en las practicas S04 (puente H,
 PWM, rampa, watchdog), S07/S09 (logica separada y testeable, tasks), S10 (WiFi,
 MQTT, JSON) y S11 (motor por MQTT, curva duty -> RPM).
 
-## Alcance: lazo abierto
+## Alcance: lazo abierto o cerrado
 
-El conexionado no tiene encoders, asi que las RPM **no se miden**. El setpoint
-en RPM se convierte a duty con una curva calibrada por motor, y la telemetria
-informa `rpm_est` (estimada). Cambios de carga o de bateria modifican la
-velocidad real sin que el firmware lo note. Para cerrar el lazo hace falta un
-sensor de velocidad por motor.
+El setpoint en RPM se convierte a duty con una curva calibrada por motor, y la
+telemetria informa `rpm_est` (estimada). Cada motor tiene un encoder magnetico
+AS5600 en el eje de salida que **mide** la velocidad (`rpm`).
+
+Por defecto el control es en **lazo abierto**: solo la curva, y cambios de
+carga o de bateria modifican la velocidad real sin que nadie lo corrija.
+Comparar `rpm` con `rpm_est` muestra cuanto se equivoca la curva. Con el
+**lazo cerrado** activado (ver "Lazo de velocidad"), un PI por motor corrige
+el duty de la curva con la velocidad medida.
 
 La curva incluida (`esp32/include/motor_calibration.h`) es **provisoria**: sale
 del motor de la practica 11. Hay que calibrar antes de confiar en las RPM.
@@ -26,14 +30,20 @@ esp32/src/
   cmd_parser.c               JSON de comandos (sin hardware)
   motor_driver.c             GPIO + PWM (LEDC)
   motor_task.c               task de control a 100 Hz
+  speed_ctrl.c               PI de velocidad y cuando cerrar el lazo (sin hardware)
   wifi_only.c, mqtt_link.c   conectividad
   motor_cmd_subscriber.c     barco/motor/cmd
   motor_state_publisher.c    barco/motor/state a 10 Hz
+  motor_log_publisher.c      barco/motor/log: el lazo a 100 Hz, a pedido
   sonar_logic.c              eco -> distancia (sin hardware)
   sonar_task.c               HC-SR04 por interrupciones
   sonar_publisher.c          barco/sonar/state
   bat_logic.c                tension -> nivel y carga (sin hardware)
   bat_monitor.c              ADC de la bateria, barco/bat/state
+  i2c_buses.c                los dos buses I2C, compartidos por los sensores
+  enc_logic.c                angulo -> odometria y velocidad, traba (sin hardware)
+  as5600.c                   driver I2C del AS5600
+  encoders.c                 los dos encoders: lectura en la task de control
   mpu6050.c                  driver I2C del MPU-6050 (de la practica 3)
   imu_logic.c                ejes, calibracion, rumbo, roll/pitch (sin hardware)
   imu_monitor.c              IMU a 100 Hz, barco/imu/state
@@ -45,6 +55,8 @@ scripts/instalar_bluepad32.sh  baja Bluepad32 a esp32/components/
 scripts/motores.sh           envia un setpoint desde la laptop
 scripts/sonar_stats.py       resumen de las mediciones de los sonares
 scripts/telemetria.py        graba barco/telemetria y mide si llega estable
+scripts/ensayo.py            ensayos de los motores: signo, curva, escalon, lazo
+scripts/environment.yml      entorno de conda para ensayo.py
 tests/                       tests en la PC
 ```
 
@@ -157,6 +169,105 @@ Listo para sensores 1 y 2. Parámetros en [text](esp32/include/config.h).
 3. Girar el barco 90 grados a estribor: el rumbo sube ~90. A babor, baja.
 4. Inclinar a estribor: `roll` positivo. Levantar la proa: `pitch` positivo.
 
+## Prueba de encoders
+
+Cableado en `PINMAP.md` (alimentar a 3.3 V, DIR a GND, pull-ups de 4.7k en el
+bus 1). Para probar uno solo, poner el otro en 0 en `ENC_x_ENABLED`.
+
+1. Sin encoders conectados: `encoder: A: sin respuesta en el bus 0` una sola
+   vez, y el resto del barco anda igual.
+2. Conectados: `A: listo (iman ok, AGC ...)`. Si dice `debil` o `fuerte`,
+   acercar o alejar el iman (centrado sobre el chip, a 0.5-3 mm). `sin_iman`:
+   no lo detecta.
+3. Cada `ENC_DIAG_LOG_MS` aparece `A: ang ... rpm ... pos ...`. Girar el eje a
+   mano: el angulo recorre 0..4095 sin saltos (~1024 por cuarto de vuelta) y
+   `pos` suma 4096 por vuelta.
+4. `scripts/motores.sh duty 85 0`: se mueve solo el encoder A, y `rpm` sale
+   **positiva**. Si sale negativa, cambiar `ENC_A_SIGN`. Lo mismo con B.
+5. Con los motores girando, `err` no deberia crecer. Si crece, hay ruido en
+   el bus: cables mas cortos y lejos de los del motor, pull-ups mas fuertes.
+6. La IMU sigue andando (comparte el bus 0 con el encoder A).
+7. Comparar con `mosquitto_sub -t barco/motor/state`: en modo `rpm`, la
+   diferencia entre `rpm` (medida) y `rpm_est` (curva) es el error de la
+   curva. Con el encoder se puede recalibrar `motor_calibration.h` sin
+   tacometro: subir el duty de a pasos y anotar la `rpm` medida.
+
+## Lazo de velocidad
+
+Un PI por motor, con la curva como feedforward: la curva da casi todo el duty
+y el PI corrige lo que la curva no explica (bateria, carga, diferencias entre
+motores). Compara la velocidad medida contra un modelo de como deberia
+responder el motor (`rm`, la referencia filtrada con `SPEED_REF_TAU_MS`), asi
+no confunde el tiempo de respuesta normal del motor con un error. Detalle en
+`esp32/include/speed_ctrl.h`; parametros en `config.h`, seccion "Lazo de
+velocidad".
+
+**Antes de activarlo**, pasar la "Prueba de encoders", sobre todo el signo:
+con `ENC_x_SIGN` al reves el PI empuja para el lado equivocado y satura.
+
+Activarlo: `MOTOR_CLOSED_LOOP 1` en `config.h`, o en marcha con
+`{"lazo":true}` en `barco/motor/tune` (no se guarda; desde el firmware,
+`motor_task_set_closed_loop(true)`). Solo actua en modo `rpm`: el joystick y
+`motores.sh duty` siguen en lazo abierto. El lazo se cierra para los dos
+motores o para ninguno: si un encoder falla o el motor queda trabado, los dos
+vuelven a la curva en el mismo ciclo (`lazo: abierto_falla`), y se vuelve a
+cerrar cuando los dos llevan `SPEED_REENTER_MS` sanos.
+
+Primera prueba (barco sujeto o sin helices, despues en el agua):
+
+1. Al arrancar, en `barco/motor/state`, `lazo` pasa de `abierto_falla` a
+   `cerrado` en ~0.5 s.
+2. `scripts/motores.sh rpm 90 90`: la `rpm` medida de los dos motores llega a
+   90 y se queda ahi. `i` muestra cuanto le falta (o sobra) a la curva.
+3. Desconectar un encoder: los dos motores pasan a `abierto_falla` a la vez y
+   siguen con la curva. Al reconectarlo, a los `SPEED_REENTER_MS` vuelve a
+   `cerrado`.
+4. `scripts/ensayo.py lazo` (ver "Ensayos de los motores"): graba a 100 Hz y
+   grafica `rm` contra `rpm` de cada motor (no `target`: incluye la rampa y el
+   tiempo de respuesta del motor, y hace parecer error lo que no lo es).
+
+| Sintoma | Causa probable | Que hacer |
+|---|---|---|
+| `i` pegado en +-`SPEED_I_MAX_PCT` | La curva esta muy mal, o el motor no llega a esa velocidad | Recalibrar la curva, o pedir menos |
+| `rpm` oscila alrededor de `rm` | Ganancias altas | Bajar `kp` y `ki` |
+| `rpm` va atras de `rm` y tarda en alcanzarla | Ganancias bajas | Subirlas |
+| Sobrepico al terminar la rampa | `SPEED_REF_TAU_MS` menor que el tiempo de respuesta real del motor | Subirlo |
+| Duty al 100 % y `rpm` en sentido contrario | Signo del encoder | Cambiar `ENC_x_SIGN` |
+
+Las ganancias de `config.h` son **provisorias**: salen de simular un motor de
+primer orden con la curva provisoria. Los valores reales salen de identificar
+el motor en el agua (`scripts/ensayo.py escalon`). Las ganancias se prueban en
+marcha con `barco/motor/tune` y, cuando andan, se copian a `config.h`
+(`SPEED_KP`, `SPEED_KI`, `SPEED_I_MAX_PCT`, `SPEED_REF_TAU_MS`).
+
+Volver atras: `MOTOR_CLOSED_LOOP 0` y reflashear. Con el lazo abierto el duty
+es exactamente el de la curva, como antes de que existiera el PI.
+
+## Ensayos de los motores
+
+`scripts/ensayo.py` manda la secuencia de setpoints, activa el registro a
+100 Hz (`barco/motor/log`), graba `datos/<ensayo>_<fecha>.csv` (con un `.json`
+al lado: parametros y ganancias) y un `.png`, y analiza:
+
+| Ensayo    | Que hace                                   | Que da                          |
+|-----------|--------------------------------------------|---------------------------------|
+| `signo`   | Duty positivo en cada motor por separado   | Si `ENC_x_SIGN` esta bien, encoders cruzados, motor que no gira |
+| `curva`   | Barrido de duty (40..100 %, de a 5)        | Tabla para `motor_calibration.h` y el duty de arranque |
+| `escalon` | Escalones de duty (80 <-> 95 %)            | K, tau y retardo de cada motor, y las ganancias sugeridas |
+| `lazo`    | Escalones de RPM con el lazo cerrado       | Sobrepico, establecimiento, error final, saturacion, y un diagnostico |
+
+```
+conda env create -f scripts/environment.yml     # una vez
+conda activate claus-qr
+scripts/ensayo.py signo
+scripts/ensayo.py lazo --kp 0.3 --ki 2 --tau-ref 150
+scripts/ensayo.py analizar datos/escalon_20261209_101500.csv --lambda 1.5
+```
+
+Cada ensayo acepta `--motores a|b|ab` y `--espera` (segundos por paso);
+`scripts/ensayo.py <ensayo> -h` lista el resto. Ctrl-C para los motores. Las
+ganancias que manda `lazo` quedan puestas hasta reiniciar el ESP32.
+
 ## Telemetria
 
 Todo el barco llega junto en `barco/telemetria` a 10 Hz (formato en
@@ -181,5 +292,7 @@ antes, o pasar `IDF=/ruta/al/esp-idf`).
 
 ## Pendiente
 
-Tercer HC-SR04, compensar el duty con la tension de la bateria,
-buzzer y navegacion.
+Identificar los motores en el agua y sintonizar el lazo de velocidad,
+recalibrar las curvas con los encoders, detectar encoders con mediciones
+implausibles (lejos de la curva durante un rato), tercer HC-SR04, compensar
+el duty con la tension de la bateria, buzzer y navegacion.

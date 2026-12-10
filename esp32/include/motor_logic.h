@@ -2,7 +2,8 @@
 // invertir y timeout de comando. Sin dependencias de ESP-IDF: se testea en la
 // PC (ver tests/).
 //
-// No hay encoder: "rpm" es siempre una estimacion segun la curva calibrada.
+// "rpm" es siempre una estimacion segun la curva calibrada. La velocidad
+// medida por los encoders esta en encoders.h y todavia no se usa aca.
 #pragma once
 
 #include <stdbool.h>
@@ -39,6 +40,11 @@ typedef struct {
 typedef struct {
     float duty_pct;   // con signo, a aplicar en el driver
     float rpm_est;    // con signo, estimada con la curva
+    // Referencia para el lazo de velocidad: el setpoint en RPM despues de la
+    // rampa y de la pausa al invertir, con signo. Arrancando, pasa por valores
+    // menores que la rpm minima de la curva (el duty ya es el de arranque).
+    // 0 en modo duty, que no tiene referencia de velocidad.
+    float rpm_ref;
 } motor_output_t;
 
 // Duty para una velocidad (modulo). rpm <= 0 -> 0; fuera de la curva satura.

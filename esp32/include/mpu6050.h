@@ -13,9 +13,10 @@ typedef struct {
 #define MPU_ACC_LSB_PER_G     16384.0f
 #define MPU_GYRO_LSB_PER_DPS  131.0f
 
-// Crea el bus (la primera vez), libera el bus si quedo colgado, verifica
-// WHO_AM_I y configura el sensor. ESP_ERR_NOT_FOUND: WHO_AM_I desconocido.
-// Sirve tambien para recuperarlo despues de una falla.
+// Se agrega al bus I2C 0 (la primera vez; i2c_buses_init() ya tiene que
+// haber corrido), verifica WHO_AM_I y configura el sensor.
+// ESP_ERR_NOT_FOUND: WHO_AM_I desconocido. Sirve tambien para recuperarlo
+// despues de una falla. No resetea el bus: lo comparte con otros sensores.
 esp_err_t mpu_init(bool log_errors);
 
 // Lectura de 14 bytes: acelerometro y giroscopio.

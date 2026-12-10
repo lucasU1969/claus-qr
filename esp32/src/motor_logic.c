@@ -133,5 +133,6 @@ motor_output_t motor_channel_step(motor_channel_t *ch,
     return (motor_output_t){
         .duty_pct = (float)dir * duty,
         .rpm_est  = (float)dir * rpm,
+        .rpm_ref  = (ch->mode == MOTOR_MODE_RPM) ? next : 0.0f,
     };
 }

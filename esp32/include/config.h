@@ -31,6 +31,74 @@
 // Telemetria completa (barco/telemetria): todo el barco en un mensaje.
 #define TELEM_PERIOD_MS        100     // 10 Hz
 
+// ---- Lazo de velocidad (PI con la curva como feedforward, speed_ctrl.h) ----
+// 1 = arranca pidiendo el lazo cerrado (solo actua en modo rpm, y solo con los
+// dos encoders sanos). Con ENC_x_SIGN al reves, el PI empuja para el lado
+// equivocado y satura: volver a 0 si se cambia un encoder o un motor.
+// Probado el 2026-12-09: signos, lazo en el agua y falla de encoder.
+#define MOTOR_CLOSED_LOOP      1
+// Identificacion del 2026-12-09 en el agua, amarrado (escalones de duty
+// 70 -> 85 %, datos/escalon_20261209_172838.csv):
+//   motor A: K = 5.37 RPM/%, tau = 87 ms, retardo 40 ms
+//   motor B: K = 5.47 RPM/%, tau = 72 ms, retardo 40 ms
+// Ganancias con lambda = tau, el juego mas conservador de los dos motores.
+// Verificadas con el lazo cerrado (datos/lazo_20261209_173554.csv y
+// lazo_20261209_173810.csv, 70-140 rpm): error medio ~0, sin saturar; el
+// "sobrepico" que informa el script es el ripple propio del motor (+-4-5 rpm,
+// igual que en lazo abierto), no un sobrepaso del lazo.
+#define SPEED_KP               0.118f   // % de duty por RPM de error
+#define SPEED_KI               1.465f   // % de duty por RPM y por segundo
+// Cuanto se puede apartar el integrador de la curva (% de duty).
+#define SPEED_I_MAX_PCT        25.0f
+// Constante de tiempo del modelo de referencia: la tau del motor. Evita que
+// el PI integre el retraso normal del motor y se pase al terminar la rampa.
+// 0 = sin modelo.
+#define SPEED_REF_TAU_MS       80.0f
+// El lazo se cierra cuando los dos encoders llevan este tiempo sanos (al
+// arrancar y despues de cada falla). Si algo falla, se abre enseguida.
+#define SPEED_REENTER_MS       500
+
+// ---- Encoders AS5600 (uno por motor, en el eje de salida) ----
+// Motor A en el bus I2C 0 (con la IMU), motor B en el bus 1. Por ahora solo
+// miden: el control sigue en lazo abierto.
+
+// 1 = conectado. Con 0 no se lo lee y la telemetria lo marca deshabilitado.
+#define ENC_A_ENABLED          1
+#define ENC_B_ENABLED          1
+
+// +1 / -1: invertir si con comando positivo la rpm medida sale negativa.
+#define ENC_A_SIGN             (+1)
+#define ENC_B_SIGN             (-1)
+
+// Los dos a 100 kHz: el bus 0 no da mas (pull-ups del GY-521) y asi los dos
+// encoders se comportan igual. Una lectura tarda ~0.5 ms.
+#define ENC_I2C_HZ             100000
+// Corto, para que un bus trabado no frene la task de control (10 ms).
+#define ENC_I2C_TIMEOUT_MS     3
+
+// Velocidad: diferencia de posicion contra la de hace N lecturas (a 100 Hz,
+// 2 = 20 ms; una cuenta en 20 ms son ~0.7 RPM) y pasabajos de primer orden.
+#define ENC_WINDOW_SAMPLES     2
+#define ENC_FILTER_TAU_MS      20.0f
+
+// Lecturas fallidas seguidas para dar el encoder por caido.
+#define ENC_FAIL_LIMIT         5
+// Caido, se lo vuelve a probar cada tanto (no en cada ciclo de control).
+#define ENC_RETRY_MS           1000
+// Cada cuanto se lee el estado del iman (registros STATUS y AGC).
+#define ENC_STATUS_PERIOD_MS   500
+
+// Motor trabado: duty >= ENC_STALL_DUTY_PCT y menos de ENC_STALL_RPM durante
+// ENC_STALL_MS. El duty tiene que estar por encima de la zona muerta (el
+// primer punto de motor_calibration.h): si no, quieto es lo normal.
+#define ENC_STALL_DUTY_PCT     85.0f
+#define ENC_STALL_RPM          5.0f
+#define ENC_STALL_MS           500
+
+// Log por el monitor serie del angulo y la velocidad de cada encoder, para
+// la prueba en banco. 0 = apagado.
+#define ENC_DIAG_LOG_MS        500
+
 // ---- Sonares HC-SR04 ----
 
 // 1 = conectado.
@@ -119,6 +187,11 @@
 #define IMU_PUBLISH_MS         50      // 20 Hz
 
 // ---- Joystick de PS4 (Bluetooth, Bluepad32) ----
+
+// 0 = sin joystick: no se levanta el Bluetooth y el WiFi anda sin power save
+// (sin la radio compartida con el BT). Para los ensayos por MQTT, si el WiFi
+// se corta. El codigo de Bluepad32 se compila igual (lo pide sdkconfig).
+#define JOY_ENABLED            0
 
 // Duty con el que arranca el motor y duty con el stick a fondo. 
 // El recorrido del stick se reparte entre los dos.

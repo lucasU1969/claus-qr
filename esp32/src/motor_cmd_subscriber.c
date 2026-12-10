@@ -10,22 +10,52 @@
 static const char *TAG = "motor_cmd";
 static bool s_connected;
 
+static bool topic_is(const esp_mqtt_event_handle_t ev, const char *topic)
+{
+    const size_t want = strlen(topic);
+    return (size_t)ev->topic_len == want && memcmp(ev->topic, topic, want) == 0;
+}
+
+static void on_tune(const esp_mqtt_event_handle_t ev)
+{
+    motor_tune_t t;
+    if (!tune_parse(ev->data, (size_t)ev->data_len, &t)) {
+        ESP_LOGW(TAG, "ajuste invalido: '%.*s'", ev->data_len, ev->data);
+        return;
+    }
+    motor_task_tune(&t);
+
+    motor_tuning_t now;
+    motor_task_get_tuning(&now);
+    ESP_LOGI(TAG, "ajuste: kp=%.3f ki=%.3f i_max=%.1f tau_ref=%.0f ms "
+                  "lazo=%s log=%s",
+             now.pi.kp, now.pi.ki, now.pi.i_max, now.pi.tau_ref_s * 1000.0f,
+             now.lazo_pedido ? "pedido" : "no", now.log ? "si" : "no");
+}
+
 static void on_data(const esp_mqtt_event_handle_t ev)
 {
-    const size_t want = strlen(TOPIC_MOTOR_CMD);
-    if ((size_t)ev->topic_len != want ||
-        memcmp(ev->topic, TOPIC_MOTOR_CMD, want) != 0) {
-        return;
-    }
-    // Un comando retenido es viejo: nunca debe mover el barco.
+    bool is_cmd = topic_is(ev, TOPIC_MOTOR_CMD);
+    bool is_tune = topic_is(ev, TOPIC_MOTOR_TUNE);
+    if (!is_cmd && !is_tune) return;
+
+    // Un mensaje retenido es viejo: nunca debe mover el barco ni cambiarle
+    // las ganancias.
     if (ev->retain) {
-        ESP_LOGW(TAG, "comando retenido ignorado");
+        ESP_LOGW(TAG, "mensaje retenido ignorado");
         return;
     }
-    // Un comando valido entra en un solo fragmento.
+    // Un mensaje valido entra en un solo fragmento.
+    if (ev->data_len != ev->total_data_len) {
+        ESP_LOGW(TAG, "mensaje fragmentado ignorado");
+        return;
+    }
+    if (is_tune) {
+        on_tune(ev);
+        return;
+    }
     motor_cmd_t cmd;
-    if (ev->data_len != ev->total_data_len ||
-        !cmd_parse(ev->data, (size_t)ev->data_len, &cmd)) {
+    if (!cmd_parse(ev->data, (size_t)ev->data_len, &cmd)) {
         ESP_LOGW(TAG, "payload invalido: '%.*s'", ev->data_len, ev->data);
         return;
     }
@@ -42,7 +72,9 @@ static void on_mqtt_event(void *arg, esp_event_base_t base,
     case MQTT_EVENT_CONNECTED:
         s_connected = true;
         esp_mqtt_client_subscribe(ev->client, TOPIC_MOTOR_CMD, 0);
-        ESP_LOGI(TAG, "conectado, sub a %s", TOPIC_MOTOR_CMD);
+        esp_mqtt_client_subscribe(ev->client, TOPIC_MOTOR_TUNE, 0);
+        ESP_LOGI(TAG, "conectado, sub a %s y %s", TOPIC_MOTOR_CMD,
+                 TOPIC_MOTOR_TUNE);
         break;
     case MQTT_EVENT_DISCONNECTED:
         if (s_connected) {

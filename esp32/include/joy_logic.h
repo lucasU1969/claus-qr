@@ -4,7 +4,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "cmd_parser.h"
+#include "motor_cmd.h"
 
 typedef struct {
     float lx, ly;    // stick izquierdo, -1..1. y > 0 = hacia adelante
