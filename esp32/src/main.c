@@ -37,6 +37,7 @@
 #include "joystick.h"
 #include "fsm_task.h"
 #include "nav_task.h"
+#include "config.h"
 
 static const char *TAG = "barco";
 
@@ -67,7 +68,11 @@ void app_main(void)
     // arrancar.
     fsm_task_start();
     nav_task_start();
+#if JOY_ENABLED
     joystick_start();
+#else
+    ESP_LOGW(TAG, "joystick deshabilitado (JOY_ENABLED 0): sin Bluetooth");
+#endif
 
     // Todo corre en sus tasks: app_main termina y libera su stack.
     ESP_LOGI(TAG, "arranque completo");
