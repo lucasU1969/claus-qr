@@ -112,7 +112,8 @@ bool wifi_only_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wcfg));
     ESP_ERROR_CHECK(esp_wifi_start());
-#if CONFIG_BT_ENABLED
+#if CONFIG_BT_ENABLED && JOY_ENABLED
+    // Con el Bluetooth en marcha el power save es obligatorio (coexistencia).
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));
 #else
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));

@@ -2,6 +2,12 @@
 // de estados y los sticks son comandos de motor que pasan por el arbitro
 // (fsm_task_motor). Todos los callbacks corren en el loop de BTstack (la task
 // de Bluetooth), asi que s_dev y s_joy no necesitan lock.
+//
+// Radio compartida con el WiFi: buscar joysticks (inquiry) la ocupa la mayor
+// parte del tiempo y corta el WiFi. Por eso solo se busca durante la ventana
+// de emparejamiento (JOY_PAREO_MS). El emparejamiento queda guardado en la
+// NVS: el joystick se reconecta solo al apretar PS, y para eso alcanza con
+// escuchar (page scan), que casi no usa la radio.
 
 #include "joystick.h"
 #include "joy_logic.h"
@@ -12,6 +18,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <btstack.h>
 #include <btstack_port_esp32.h>
 #include <btstack_run_loop.h>
 #include <btstack_stdio_esp32.h>
@@ -31,6 +38,11 @@ static uni_hid_device_t *s_dev;          // el unico joystick aceptado
 static joy_state_t       s_joy;
 static fsm_estado_t      s_estado_luz;   // el estado que muestra la luz
 static bool              s_luz_valida;
+static btstack_timer_source_t s_pareo_timer;
+static bool              s_pareo_abierto;
+
+// BTstack listo para recibir pedidos de otras tasks (on_init_complete).
+static volatile bool     s_bt_listo;
 
 // Copia para otras tasks (los callbacks corren en la de BTstack).
 static portMUX_TYPE      s_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -104,12 +116,106 @@ static void on_init(int argc, const char **argv)
     joy_init(&s_joy);
 }
 
+// ---- Ventana de emparejamiento (todo en la task de BTstack) ----
+
+static void pareo_cerrar(void)
+{
+    btstack_run_loop_remove_timer(&s_pareo_timer);
+    if (s_pareo_abierto) {
+        s_pareo_abierto = false;
+        uni_bt_stop_scanning_unsafe();
+    }
+}
+
+static void pareo_vencido(btstack_timer_source_t *ts)
+{
+    (void)ts;
+    pareo_cerrar();
+    ESP_LOGI(TAG, "fin de la ventana de emparejamiento: un joystick ya "
+                  "emparejado se conecta con PS");
+}
+
+static void pareo_abrir(void)
+{
+    if (s_dev) {
+        ESP_LOGW(TAG, "ya hay un joystick conectado: no se busca otro");
+        return;
+    }
+    btstack_run_loop_remove_timer(&s_pareo_timer);
+    btstack_run_loop_set_timer_handler(&s_pareo_timer, pareo_vencido);
+    btstack_run_loop_set_timer(&s_pareo_timer, JOY_PAREO_MS);
+    btstack_run_loop_add_timer(&s_pareo_timer);
+    if (!s_pareo_abierto) {
+        s_pareo_abierto = true;
+        uni_bt_start_scanning_and_autoconnect_unsafe();
+    }
+    ESP_LOGI(TAG, "emparejamiento abierto %d s: mantener PS + SHARE hasta que "
+                  "parpadee", JOY_PAREO_MS / 1000);
+}
+
+static bool hay_joystick_guardado(void)
+{
+    btstack_link_key_iterator_t it;
+    bd_addr_t addr;
+    link_key_t key;
+    link_key_type_t tipo;
+    if (!gap_link_key_iterator_init(&it)) return false;
+    bool hay = gap_link_key_iterator_get_next(&it, addr, key, &tipo);
+    gap_link_key_iterator_done(&it);
+    return hay;
+}
+
 static void on_init_complete(void)
 {
-    uni_bt_del_keys_unsafe();
-    uni_bt_start_scanning_and_autoconnect_unsafe();
+    // Los emparejados entran aunque no se este buscando.
     uni_bt_allow_incoming_connections(true);
-    ESP_LOGI(TAG, "buscando joystick: mantener PS + SHARE hasta que parpadee");
+    if (hay_joystick_guardado()) {
+        ESP_LOGI(TAG, "joystick emparejado guardado: apretar PS para conectar");
+    } else {
+        pareo_abrir();
+    }
+    s_bt_listo = true;
+}
+
+// ---- Pedidos desde otras tasks (MQTT): se ejecutan en la de BTstack ----
+
+static void cb_parear(void *ctx)
+{
+    (void)ctx;
+    pareo_abrir();
+}
+
+static void cb_olvidar(void *ctx)
+{
+    (void)ctx;
+    uni_bt_del_keys_unsafe();
+    ESP_LOGI(TAG, "joysticks emparejados borrados");
+}
+
+// Una registracion por pedido: si ya esta pendiente, BTstack no la agrega
+// de nuevo (el pedido repetido se pierde, que da lo mismo).
+static btstack_context_callback_registration_t s_req_parear  = { .callback = cb_parear };
+static btstack_context_callback_registration_t s_req_olvidar = { .callback = cb_olvidar };
+
+static bool pedir(btstack_context_callback_registration_t *req)
+{
+    if (!s_bt_listo) {
+        ESP_LOGW(TAG, "Bluetooth apagado o arrancando (JOY_ENABLED %d)",
+                 JOY_ENABLED);
+        return false;
+    }
+    btstack_run_loop_execute_on_main_thread(req);
+    return true;
+}
+
+bool joystick_parear(void)
+{
+    return pedir(&s_req_parear);
+}
+
+bool joystick_olvidar(void)
+{
+    return pedir(&s_req_olvidar);
 }
 
 static uni_error_t on_device_discovered(bd_addr_t addr, const char *name,
@@ -135,8 +241,8 @@ static void on_device_disconnected(uni_hid_device_t *d)
     publicar(false, 0.0f);
     joy_init(&s_joy);
     fsm_task_enlace_perdido(FSM_ORIGEN_JOYSTICK);
-    uni_bt_del_keys_unsafe();
-    ESP_LOGW(TAG, "joystick desconectado");
+    // El emparejamiento queda: no se vuelve a buscar.
+    ESP_LOGW(TAG, "joystick desconectado: apretar PS para reconectar");
 }
 
 static uni_error_t on_device_ready(uni_hid_device_t *d)
@@ -146,6 +252,7 @@ static uni_error_t on_device_ready(uni_hid_device_t *d)
         return UNI_ERROR_NO_SLOTS;
     }
     s_dev = d;
+    pareo_cerrar();     // conectado: dejar de buscar libera la radio
     publicar(true, 0.0f);
     joy_init(&s_joy);
     s_luz_valida = false;

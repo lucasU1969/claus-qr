@@ -13,3 +13,5 @@ tests/test_joy_logic
 tests/test_bat_logic
 tests/test_imu_logic
 datos/telemetria.csv
+tests/test_enc_logic
+tests/test_speed_ctrl

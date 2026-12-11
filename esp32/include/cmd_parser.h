@@ -36,3 +36,14 @@ typedef struct {
 } fsm_cmd_t;
 
 bool fsm_cmd_parse(const char *data, size_t len, fsm_cmd_t *out);
+
+// JSON de grupo/joy/cmd: el Bluetooth del joystick. Mismo formato que
+// fsm/cmd, una sola clave "orden":
+//   "parear"  -> abrir la ventana de emparejamiento
+//   "olvidar" -> borrar los joysticks emparejados
+typedef enum {
+    JOY_CMD_PAREAR = 0,
+    JOY_CMD_OLVIDAR,
+} joy_cmd_t;
+
+bool joy_cmd_parse(const char *data, size_t len, joy_cmd_t *out);

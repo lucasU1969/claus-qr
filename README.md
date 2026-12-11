@@ -107,10 +107,11 @@ El joystick se conecta directo al ESP32 por Bluetooth (Bluepad32). Funciona
 aunque no haya WiFi ni broker: si `secrets.ini` no esta configurado, el 
 ESP32 arranca solo con el joystick.
 
-1. Con el ESP32 encendido, mantener **PS + SHARE** hasta que la luz parpadee
-   rapido. Se conecta solo y la luz muestra el estado de la maquina de
-   estados: **azul** en `IDLE`. El emparejamiento no se guarda: cada vez que
-   se reinicia el ESP32 o se desconecta el joystick hay que repetir PS + SHARE.
+1. **La primera vez** (emparejar): en los 30 s despues de prender el ESP32,
+   mantener **PS + SHARE** hasta que la luz parpadee rapido. Se conecta solo
+   y la luz muestra el estado de la maquina de estados: **azul** en `IDLE`.
+   El emparejamiento queda guardado. **Las siguientes**, alcanza con apretar
+   **PS**, en cualquier momento (tambien despues de una desconexion).
 2. Soltar los sticks y apretar **X** (modo `RC`): vibra y la luz pasa a
    **verde**.
 3. Stick izquierdo adelante/atras, stick derecho gira.
@@ -129,6 +130,21 @@ Se acepta un solo joystick. Con un stick movido, el joystick le gana a
 
 Con Bluetooth activo el WiFi usa power save, asi que la latencia de MQTT 
 sube un poco.
+
+**Bluetooth y WiFi comparten la radio.** Buscar joysticks nuevos la ocupa casi
+entera y corta el WiFi, asi que el ESP32 solo busca durante una ventana de
+emparejamiento de 30 s (`JOY_PAREO_MS`). La ventana se abre sola al arrancar
+si no hay ningun joystick guardado, o a pedido:
+
+```bash
+mosquitto_pub -t barco/joy/cmd -m '{"orden":"parear"}'    # emparejar otro
+mosquitto_pub -t barco/joy/cmd -m '{"orden":"olvidar"}'   # borrar los guardados
+```
+
+Fuera de la ventana el ESP32 solo escucha (el joystick guardado se conecta
+con PS), y eso casi no usa la radio: el WiFi anda normal, con o sin joystick
+prendido. Para apagar el Bluetooth del todo (WiFi sin power save), poner
+`JOY_ENABLED 0` en `config.h`.
 
 El broker anonimo permite que cualquiera en la red maneje el barco: usar una red
 propia, o un broker con usuario (`mqtt://usuario:clave@ip:1883`).

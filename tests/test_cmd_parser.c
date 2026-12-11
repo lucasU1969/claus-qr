@@ -109,6 +109,38 @@ static bool test_fsm_cmd(void)
     return true;
 }
 
+static bool joy(const char *s, joy_cmd_t *c)
+{
+    return joy_cmd_parse(s, strlen(s), c);
+}
+
+static bool test_joy_cmd(void)
+{
+    joy_cmd_t c;
+    assert(joy("{\"orden\":\"parear\"}", &c) && c == JOY_CMD_PAREAR);
+    assert(joy(" { \"orden\" : \"olvidar\" } ", &c) && c == JOY_CMD_OLVIDAR);
+
+    // data no necesita terminar en '\0'.
+    const char buf[] = "{\"orden\":\"olvidar\"}xxxx";
+    assert(joy_cmd_parse(buf, sizeof buf - 5, &c) && c == JOY_CMD_OLVIDAR);
+
+    const char *bad[] = {
+        "", "{}", "\"parear\"", "{\"orden\":\"parear\"",
+        "{\"orden\":\"PAREAR\"}", "{\"orden\":\"rc\"}",
+        "{\"orden\":\"\"}", "{\"Orden\":\"parear\"}",
+        "{\"orden\":1}", "{\"orden\":null}",
+        "{\"orden\":\"parear\",\"orden\":\"olvidar\"}",
+        "{\"orden\":\"parear\",\"x\":1}",
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        if (joy(bad[i], &c)) {
+            printf("joy_cmd acepto: %s\n", bad[i]);
+            return false;
+        }
+    }
+    return true;
+}
+
 int main(void)
 {
     motor_cmd_t c;
@@ -139,6 +171,7 @@ int main(void)
 
     if (!test_tune()) return 1;
     if (!test_fsm_cmd()) return 1;
+    if (!test_joy_cmd()) return 1;
 
     puts("cmd_parser: OK");
     return 0;

@@ -132,3 +132,26 @@ bool fsm_cmd_parse(const char *data, size_t len, fsm_cmd_t *out)
     cJSON_Delete(root);
     return ok && encontrada;
 }
+
+bool joy_cmd_parse(const char *data, size_t len, joy_cmd_t *out)
+{
+    *out = JOY_CMD_PAREAR;
+
+    cJSON *root = cJSON_ParseWithLength(data, len);
+    if (!root) return false;
+
+    // Exactamente una clave, "orden", con un string conocido.
+    const cJSON *v = cJSON_IsObject(root) ? root->child : NULL;
+    bool ok = v && !v->next && !strcmp(v->string, "orden") &&
+              cJSON_IsString(v);
+    if (ok && !strcmp(v->valuestring, "parear")) {
+        *out = JOY_CMD_PAREAR;
+    } else if (ok && !strcmp(v->valuestring, "olvidar")) {
+        *out = JOY_CMD_OLVIDAR;
+    } else {
+        ok = false;
+    }
+
+    cJSON_Delete(root);
+    return ok;
+}

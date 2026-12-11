@@ -27,6 +27,7 @@
 #define TOPIC_FSM_ESTADO   TOPIC_PREFIX "/fsm/estado"
 #define TOPIC_FSM_EVENTO   TOPIC_PREFIX "/fsm/evento"
 #define TOPIC_FSM_REGISTRO TOPIC_PREFIX "/fsm/registro"
+#define TOPIC_JOY_CMD      TOPIC_PREFIX "/joy/cmd"
 #define TOPIC_CONEXION     TOPIC_PREFIX "/conexion"
 
 #include <stdbool.h>

@@ -3,6 +3,7 @@
 #include "motor_task.h"
 #include "cmd_parser.h"
 #include "fsm_task.h"
+#include "joystick.h"
 
 #include <string.h>
 #include "esp_err.h"
@@ -49,12 +50,28 @@ static void on_fsm_cmd(const esp_mqtt_event_handle_t ev)
     }
 }
 
+static void on_joy_cmd(const esp_mqtt_event_handle_t ev)
+{
+    joy_cmd_t c;
+    if (!joy_cmd_parse(ev->data, (size_t)ev->data_len, &c)) {
+        ESP_LOGW(TAG, "orden de joystick invalida: '%.*s'", ev->data_len,
+                 ev->data);
+        return;
+    }
+    if (c == JOY_CMD_OLVIDAR) {
+        joystick_olvidar();
+    } else {
+        joystick_parear();
+    }
+}
+
 static void on_data(const esp_mqtt_event_handle_t ev)
 {
     bool is_cmd = topic_is(ev, TOPIC_MOTOR_CMD);
     bool is_tune = topic_is(ev, TOPIC_MOTOR_TUNE);
     bool is_fsm = topic_is(ev, TOPIC_FSM_CMD);
-    if (!is_cmd && !is_tune && !is_fsm) return;
+    bool is_joy = topic_is(ev, TOPIC_JOY_CMD);
+    if (!is_cmd && !is_tune && !is_fsm && !is_joy) return;
 
     // Un mensaje retenido es viejo: nunca debe mover el barco, cambiarle
     // las ganancias ni el modo.
@@ -73,6 +90,10 @@ static void on_data(const esp_mqtt_event_handle_t ev)
     }
     if (is_fsm) {
         on_fsm_cmd(ev);
+        return;
+    }
+    if (is_joy) {
+        on_joy_cmd(ev);
         return;
     }
     motor_cmd_t cmd;
@@ -96,8 +117,9 @@ static void on_mqtt_event(void *arg, esp_event_base_t base,
         esp_mqtt_client_subscribe(ev->client, TOPIC_MOTOR_CMD, 0);
         esp_mqtt_client_subscribe(ev->client, TOPIC_MOTOR_TUNE, 0);
         esp_mqtt_client_subscribe(ev->client, TOPIC_FSM_CMD, 0);
-        ESP_LOGI(TAG, "conectado, sub a %s, %s y %s", TOPIC_MOTOR_CMD,
-                 TOPIC_MOTOR_TUNE, TOPIC_FSM_CMD);
+        esp_mqtt_client_subscribe(ev->client, TOPIC_JOY_CMD, 0);
+        ESP_LOGI(TAG, "conectado, sub a %s, %s, %s y %s", TOPIC_MOTOR_CMD,
+                 TOPIC_MOTOR_TUNE, TOPIC_FSM_CMD, TOPIC_JOY_CMD);
         break;
     case MQTT_EVENT_DISCONNECTED:
         if (s_connected) {

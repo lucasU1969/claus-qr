@@ -9,7 +9,7 @@
 #include "freertos/task.h"
 
 #define PUB_TASK_PRIO    3
-#define PUB_STACK_BYTES  4096
+#define PUB_STACK_BYTES  6144   // snprintf con floats y los logs de esp-mqtt
 
 // Escribe el objeto JSON de un motor. Devuelve lo mismo que snprintf.
 static int motor_json(char *dst, size_t size, const char *name,
@@ -47,7 +47,9 @@ static void publish_task(void *arg)
         motor_tuning_t tu;
         motor_task_get_tuning(&tu);
 
-        char a[320], b[320], msg[900];
+        // static: no ocupan el stack (una sola task los usa). Con el broker
+        // caido, esp-mqtt loguea desde esta task y con 4 KB se desbordaba.
+        static char a[320], b[320], msg[900];
         int na = motor_json(a, sizeof a, "a", &st[0]);
         int nb = motor_json(b, sizeof b, "b", &st[1]);
         // Un motor que no entra dejaria el JSON cortado: mejor no mandarlo.

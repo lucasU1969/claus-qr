@@ -17,6 +17,7 @@ El prefijo `barco` se cambia con `topic_prefix` en `esp32/secrets.ini`.
 | `barco/fsm/evento`  | ESP32 -> laptop | 0   | Cada transicion de la FSM. |
 | `barco/fsm/registro`| ESP32 -> laptop | 0   | Ultimas 16 transiciones, a pedido. |
 | `barco/conexion`    | ESP32 -> laptop | 1   | Conectado o no, retenido (last will). |
+| `barco/joy/cmd`     | laptop -> ESP32 | 0   | Emparejar el joystick, u olvidarlo. |
 
 ## `barco/motor/cmd`
 
@@ -324,3 +325,23 @@ recibe enseguida el ultimo valor.
 
 Si se cae, el barco reintenta con backoff exponencial (de 1 s hasta 10 s) y
 enseguida cuando vuelve el WiFi.
+
+## `barco/joy/cmd`
+
+El Bluetooth del joystick. Una sola clave, `orden`:
+
+| `orden`   | Efecto                                                         |
+|-----------|----------------------------------------------------------------|
+| `parear`  | Abre la ventana de emparejamiento (`JOY_PAREO_MS`, 30 s): busca un joystick en modo PS + SHARE. Se cierra sola al conectar uno. Si ya hay uno conectado, no hace nada. |
+| `olvidar` | Borra los joysticks emparejados. El conectado sigue hasta que se apague. |
+
+```json
+{"orden":"parear"}
+{"orden":"olvidar"}
+```
+
+- Mientras la ventana esta abierta, la busqueda ocupa la radio y el WiFi
+  puede cortarse unos segundos: se reconecta solo cuando se cierra.
+- Con `JOY_ENABLED 0` el Bluetooth no arranca y la orden solo deja un aviso
+  en el monitor.
+- Se rechaza igual que `barco/fsm/cmd`: JSON invalido, otra clave, otro valor.
